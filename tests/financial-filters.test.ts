@@ -70,3 +70,9 @@ test("isolamento por unidade permanece obrigatório nas consultas", () => {
   assert.equal(financialUnitSql(), "i.unit_id=$1");
   assert.equal(financialUnitSql("s"), "s.unit_id=$1");
 });
+
+test("turmas com nomes iguais podem ser isoladas por código CAEZ",()=>{
+ const built=buildFinancialFilterSql(filters("class_id=123&start_date=2026-12-01&end_date=2026-12-31"),2);
+ assert.match(built.sql,/e\.external_class_id = \$4/);
+ assert.deepEqual(built.values,["2026-12-01","2026-12-31","123"]);
+});

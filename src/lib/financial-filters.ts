@@ -17,6 +17,7 @@ export type FinancialFilters = {
   status: FinancialStatus | null;
   course: string;
   className: string;
+  classId: string;
   search: string;
   sort: FinancialSort;
   direction: "asc" | "desc";
@@ -58,6 +59,7 @@ export function parseFinancialFilters(params: URLSearchParams): FinancialFilters
     status: (rawStatus || null) as FinancialStatus | null,
     course: (params.get("course")?.trim() ?? "").slice(0, 160),
     className: (params.get("class")?.trim() ?? "").slice(0, 160),
+    classId: (params.get("class_id")?.trim() ?? "").slice(0, 160),
     search: (params.get("search")?.trim() ?? "").slice(0, 160),
     sort: rawSort as FinancialSort,
     direction,
@@ -87,6 +89,7 @@ export function buildFinancialFilterSql(
     add((p) => `${aliases.installment}.status = ${p}`, filters.status);
   }
   if (filters.course) add((p) => `${aliases.enrollment}.course_name = ${p}`, filters.course);
+  if (filters.classId) add((p) => `${aliases.enrollment}.external_class_id = ${p}`, filters.classId);
   if (filters.className) add((p) => `${aliases.enrollment}.class_name = ${p}`, filters.className);
   if (filters.search)
     add(

@@ -1,3 +1,4 @@
+import { LIVE_FINANCIAL_INSTALLMENTS } from "@/lib/financial-due-sql";
 import { ensureRuntimeSchema, queryDb, withTransaction } from "@/lib/server/db";
 import { ensureFinancialSchema } from "@/lib/server/financial-schema";
 import { ensureInboxControl } from "@/lib/server/star-inbox-control";
@@ -41,7 +42,7 @@ async function candidate(unit:string,student:string):Promise<Candidate|null>{
  count(i.id) filter(where i.status='overdue' and i.not_returned_at is null)::int overdue_count,
  min(i.due_date) filter(where i.status='overdue' and i.not_returned_at is null)::text next_due_date,
  coalesce(bool_and(i.last_seen_at>=now()-interval '24 hours') filter(where i.status in ('overdue','due_today','upcoming') and i.not_returned_at is null),false) fresh
- from app_financial_students s left join app_financial_installments i on i.unit_id=s.unit_id and i.student_id=s.id
+ from app_financial_students s left join ${LIVE_FINANCIAL_INSTALLMENTS} i on i.unit_id=s.unit_id and i.student_id=s.id
  where s.unit_id=$1 and s.id=$2 group by s.id`,[unit,student]);
  return r.rows[0]??null;
 }

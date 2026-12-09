@@ -1,10 +1,8 @@
+import { FinancialHealthDashboard, type DashboardData } from "@/components/star/FinancialHealthDashboard";
 import * as React from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
-  AlertTriangle,
   ArrowUpDown,
-  CalendarClock,
-  Clock3,
   LayoutDashboard,
   ListChecks,
   Loader2,
@@ -12,13 +10,10 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  WalletCards,
   X,
 } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { StatCard } from "@/components/layout/StatCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,24 +38,6 @@ import {
 import { cn } from "@/lib/utils";
 
 type FinancialPage = "dashboard" | "central";
-type DashboardData = {
-  total_students: number;
-  total_enrollments: number;
-  installments_count: number;
-  total_open_amount: number;
-  overdue_amount: number;
-  overdue_count: number;
-  due_today_amount: number;
-  due_today_count: number;
-  upcoming_amount: number;
-  upcoming_count: number;
-  students_overdue: number;
-  promises_today: number;
-  broken_promises: number;
-  not_found_financial_count: number;
-  not_returned_count: number;
-  aging: Array<{ bucket: string; count: number; amount: number }>;
-};
 type CollectionRow = {
   installment_id: string;
   student_id: string;
@@ -72,6 +49,7 @@ type CollectionRow = {
   class_name: string | null;
   due_date: string;
   days_overdue: number;
+  signed_days: number;
   original_amount: number;
   penalty_amount: number;
   interest_amount: number;
@@ -98,6 +76,9 @@ type StudentRow = {
   open_amount: number;
   open_count: number;
   next_due_date: string | null;
+  next_due_days: number | null;
+  due_today_amount: number;
+  upcoming_amount: number;
   last_contact_at: string | null;
   promised_date: string | null;
   promised_amount: number | null;
@@ -138,6 +119,7 @@ type FinanceSearch = {
   status?: string;
   course?: string;
   class?: string;
+  class_id?: string;
   search?: string;
   sort?: string;
   direction?: string;
@@ -179,6 +161,7 @@ export const Route = createFileRoute("/financeiro")({
       status: value("status"),
       course: value("course"),
       class: value("class"),
+      class_id: value("class_id"),
       search: value("search"),
       sort: value("sort"),
       direction: value("direction"),
@@ -202,6 +185,8 @@ function FinancialPageRoute() {
   });
   const [integrationConfigured, setIntegrationConfigured] = React.useState<boolean | null>(null);
   const [loadedUnitId, setLoadedUnitId] = React.useState("");
+  const [loadedFilter, setLoadedFilter] = React.useState<string|null>(null);
+  const [loadError,setLoadError] = React.useState<string|null>(null);
   const [loading, setLoading] = React.useState(false);
   const [revision, setRevision] = React.useState(0);
   const requestVersion = React.useRef(0);
@@ -215,6 +200,7 @@ function FinancialPageRoute() {
   React.useEffect(() => {
     requestVersion.current += 1;
     setLoadedUnitId("");
+    setLoadedFilter(null);
     setDashboard(null);
     setCollections([]);
     setFilterOptions({ courses: [], classes: [] });
@@ -225,23 +211,16 @@ function FinancialPageRoute() {
     if (!unitId) return;
     const version = ++requestVersion.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const q = new URLSearchParams(filterQuery);
       q.set("unit_id", unitId);
       q.set("pageSize", "10");
       const [d, c, students, integration] = await Promise.all([
-        readJson<{ dashboard: DashboardData }>(
-          await fetch(`/api/financeiro/dashboard?${q}`, { credentials: "same-origin" }),
-        ),
-        readJson<{ collections: Array<CollectionRow> }>(
-          await fetch(`/api/financeiro/collections/today?${q}`, { credentials: "same-origin" }),
-        ),
-        readJson<StudentsData>(
-          await fetch(`/api/financeiro/students?${q}`, { credentials: "same-origin" }),
-        ),
-        readJson<IntegrationResponse>(
-          await fetch(`/api/financeiro/integration?${q}`, { credentials: "same-origin" }),
-        ),
+        fetch(`/api/financeiro/dashboard?${q}`, {credentials:"same-origin"}).then(readJson<{dashboard:DashboardData}>),
+        fetch(`/api/financeiro/collections/today?${q}`, {credentials:"same-origin"}).then(readJson<{collections:CollectionRow[]}>),
+        fetch(`/api/financeiro/students?${q}`, {credentials:"same-origin"}).then(readJson<StudentsData>),
+        fetch(`/api/financeiro/integration?${q}`, {credentials:"same-origin"}).then(readJson<IntegrationResponse>),
       ]);
       if (
         !isCurrentFinancialResponse(activeUnitId.current, unitId, version, requestVersion.current)
@@ -255,8 +234,9 @@ function FinancialPageRoute() {
       });
       setIntegrationConfigured(integration.configured);
       setLoadedUnitId(unitId);
+      setLoadedFilter(filterQuery);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Falha ao carregar o Financeiro.");
+      if(isCurrentFinancialResponse(activeUnitId.current, unitId, version, requestVersion.current)){setLoadError(error instanceof Error ? error.message : "Falha ao carregar o Financeiro.");setLoadedFilter(null);}
     } finally {
       if (isCurrentFinancialResponse(activeUnitId.current, unitId, version, requestVersion.current))
         setLoading(false);
@@ -265,7 +245,7 @@ function FinancialPageRoute() {
   React.useEffect(() => {
     void load();
   }, [load]);
-  const visibleDashboard = scopedFinancialValue(unitId, loadedUnitId, dashboard, null);
+  const visibleDashboard = loadedFilter===filterQuery ? scopedFinancialValue(unitId, loadedUnitId, dashboard, null):null;
   const visibleCollections = scopedFinancialValue(
     unitId,
     loadedUnitId,
@@ -336,7 +316,7 @@ function FinancialPageRoute() {
         </div>
       </div>
       {page === "dashboard" ? (
-        <Dashboard data={visibleDashboard} collections={visibleCollections} />
+        loading && !visibleDashboard ? <Empty>Calculando a carteira pelo vencimento…</Empty> : loadError ? <Empty>{loadError}</Empty> : <FinancialHealthDashboard data={visibleDashboard} startDate={search.start_date} endDate={search.end_date} filtered={!!(search.start_date||search.end_date||search.status||search.course||search.class||search.class_id||search.search)} periodLabel={search.start_date||search.end_date ? `${formatFinancialDate(search.start_date)} – ${formatFinancialDate(search.end_date)}` : "Todos os vencimentos"} collections={visibleCollections} onDrill={(patch)=>{void navigate({search:{...search,...patch}});setPage("central");}} />
       ) : null}
       {page === "central" ? (
         <Students key={unitId+":"+filterQuery} unitId={unitId} filterQuery={filterQuery} revision={revision} />
@@ -370,16 +350,15 @@ function localDate(value = new Date()) {
 }
 
 function moveDate(value: string, days: number) {
-  const date = new Date(`${value}T12:00:00`);
-  date.setDate(date.getDate() + days);
-  return localDate(date);
+  const date = new Date(`${value}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0,10);
 }
-
 function monthRange(value: string, offset: number) {
-  const current = new Date(`${value}T12:00:00`);
-  const start = new Date(current.getFullYear(), current.getMonth() + offset, 1, 12);
-  const end = new Date(current.getFullYear(), current.getMonth() + offset + 1, 0, 12);
-  return [localDate(start), localDate(end)] as const;
+  const current = new Date(`${value}T12:00:00Z`);
+  const start = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + offset, 1));
+  const end = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + offset + 1, 0));
+  return [start.toISOString().slice(0,10), end.toISOString().slice(0,10)] as const;
 }
 
 function FinancialFilterBar({
@@ -405,7 +384,7 @@ function FinancialFilterBar({
     onApply(next);
   };
   const setPeriod = (start?: string, end?: string) => {
-    const next = { ...draft, start_date: start, end_date: end };
+    const next = { ...draft, start_date: start, end_date: end, status: undefined };
     setDraft(next);
     apply(next);
   };
@@ -426,7 +405,7 @@ function FinancialFilterBar({
         <div className="flex flex-col gap-3 xl:flex-row xl:items-end">
           <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
             <div className="space-y-1.5">
-              <Label htmlFor="financial-start">De</Label>
+              <Label htmlFor="financial-start">Vencimento de</Label>
               <Input
                 id="financial-start"
                 type="date"
@@ -435,7 +414,7 @@ function FinancialFilterBar({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="financial-end">Até</Label>
+              <Label htmlFor="financial-end">Vencimento até</Label>
               <Input
                 id="financial-end"
                 type="date"
@@ -464,10 +443,10 @@ function FinancialFilterBar({
             <div className="space-y-1.5">
               <Label>Turma</Label>
               <Filter
-                value={draft.class ?? "all"}
-                onChange={(next) => update("class", next === "all" ? undefined : next)}
+                value={draft.class_id?"__selected_class_id__":draft.class ?? "all"}
+                onChange={(next) => {if(next!=="__selected_class_id__")setDraft(current=>({...current,class:next==="all"?undefined:next,class_id:undefined}));}}
                 placeholder="Todas"
-                items={[["all", "Todas"], ...options.classes.map((item) => [item, item])]}
+                items={[["all", "Todas"], ...(draft.class_id?[["__selected_class_id__", "Turma CAEZ #"+draft.class_id]]:[]), ...options.classes.map((item) => [item, item])]}
               />
             </div>
             <div className="space-y-1.5">
@@ -509,9 +488,10 @@ function FinancialFilterBar({
           >
             Amanhã
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setPeriod(today, moveDate(today, 6))}>
+          <Button size="sm" variant="ghost" onClick={() => setPeriod(moveDate(today,1), moveDate(today, 7))}>
             Próximos 7 dias
           </Button>
+          <Button size="sm" variant="ghost" onClick={() => setPeriod(moveDate(today,1), moveDate(today,30))}>Próximos 30 dias</Button>
           <Button size="sm" variant="ghost" onClick={() => setPeriod(moveDate(today, -6), today)}>
             Últimos 7 dias
           </Button>
@@ -542,7 +522,7 @@ function FinancialFilterBar({
           <div className="flex flex-wrap items-center gap-2 border-t pt-3 text-xs text-muted-foreground">
             {value.start_date || value.end_date ? (
               <Badge variant="outline">
-                Período: {formatFinancialDate(value.start_date)} –{" "}
+                Vencimentos: {formatFinancialDate(value.start_date)} –{" "}
                 {formatFinancialDate(value.end_date)}
               </Badge>
             ) : null}
@@ -550,7 +530,7 @@ function FinancialFilterBar({
               <Badge variant="outline">{statusLabels[value.status] ?? value.status}</Badge>
             ) : null}
             {value.course ? <Badge variant="outline">{value.course}</Badge> : null}
-            {value.class ? <Badge variant="outline">{value.class}</Badge> : null}
+            {value.class ? <Badge variant="outline">{value.class}</Badge> : null}{value.class_id ? <Badge variant="outline">Turma CAEZ #{value.class_id}</Badge> : null}
             {value.search ? <Badge variant="outline">Busca: {value.search}</Badge> : null}
             <button
               className="font-semibold text-primary hover:underline"
@@ -572,130 +552,6 @@ function Empty({ children }: { children: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
       {children}
-    </div>
-  );
-}
-function Dashboard({
-  data,
-  collections,
-}: {
-  data: DashboardData | null;
-  collections: Array<CollectionRow>;
-}) {
-  if (!data) return <Empty>Os dados financeiros ainda não estão disponíveis.</Empty>;
-  const order = ["1-7", "8-15", "16-30", "31-60", "61-90", "90+"];
-  const aging = order.map((bucket) => ({
-    bucket,
-    amount: data.aging.find((i) => i.bucket === bucket)?.amount ?? 0,
-  }));
-  return (
-    <div className="space-y-6">
-      <section className="overflow-hidden rounded-2xl bg-[linear-gradient(135deg,#16006C_0%,#07154C_100%)] p-6 text-white shadow-card md:p-8">
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-gold">Visão financeira</p>
-        <h2 className="mt-2 text-2xl font-extrabold text-white md:text-3xl">
-          Saúde financeira da operação
-        </h2>
-        <p className="mt-3 text-sm text-white/70">
-          {data.installments_count} parcelas · {data.total_students} alunos com movimentação no
-          período.
-        </p>
-      </section>
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Valor no período"
-          value={money.format(data.total_open_amount)}
-          icon={WalletCards}
-          hint={`${data.installments_count} parcelas encontradas`}
-        />
-        <StatCard
-          label="Valor vencido"
-          value={money.format(data.overdue_amount)}
-          icon={AlertTriangle}
-          accent="warning"
-          hint={`${data.overdue_count} parcelas`}
-        />
-        <StatCard
-          label="Vence hoje"
-          value={money.format(data.due_today_amount)}
-          icon={Clock3}
-          accent="gold"
-          hint={`${data.due_today_count} parcelas`}
-        />
-        <StatCard
-          label="Valor futuro"
-          value={money.format(data.upcoming_amount)}
-          icon={CalendarClock}
-          accent="success"
-          hint={`${data.upcoming_count} parcelas`}
-        />
-      </section>
-      <section className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Aging da inadimplência</CardTitle>
-            <CardDescription>Valores vencidos por faixa de atraso</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={aging}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E7ECF3" />
-                <XAxis dataKey="bucket" />
-                <YAxis hide />
-                <Tooltip formatter={(value) => money.format(Number(value))} />
-                <Bar dataKey="amount" fill="#F4B728" radius={[8, 8, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Alertas operacionais</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Indicator label="Alunos inadimplentes" value={data.students_overdue} />
-            <Indicator label="Promessas para hoje" value={data.promises_today} />
-            <Indicator label="Promessas quebradas" value={data.broken_promises} danger />
-            <Indicator
-              label="Dados financeiros não localizados"
-              value={data.not_found_financial_count}
-            />
-            <Indicator label="Parcelas não retornadas" value={data.not_returned_count} />
-          </CardContent>
-        </Card>
-      </section>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Maiores prioridades agora</CardTitle>
-        </CardHeader>
-        <CardContent className="divide-y">
-          {collections.slice(0, 5).map((row) => (
-            <div key={row.installment_id} className="flex items-center justify-between gap-4 py-3">
-              <div>
-                <Link
-                  to="/financeiro/aluno/$studentId"
-                  params={{ studentId: row.student_id }}
-                  className="font-semibold hover:text-primary"
-                >
-                  {row.full_name}
-                </Link>
-                <p className="text-xs text-muted-foreground">
-                  {row.days_overdue > 0 ? `${row.days_overdue} dias de atraso` : "Vence hoje"} ·{" "}
-                  {money.format(row.total_amount)}
-                </p>
-              </div>
-              <Badge variant="outline">Score {row.score}</Badge>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-function Indicator({ label, value, danger }: { label: string; value: number; danger?: boolean }) {
-  return (
-    <div className="flex items-center justify-between rounded-lg border p-3 text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <strong className={danger && value ? "text-destructive" : ""}>{value}</strong>
     </div>
   );
 }
@@ -797,7 +653,9 @@ function Students({ unitId, filterQuery, revision }: { unitId: string; filterQue
                     "Vencido",
                     "Parcelas",
                     "Maior atraso",
-                    "Vencimento",
+                    "Próximo vencimento",
+                    "A vencer",
+                    "Vence hoje",
                     "Último contato",
                     "Promessa",
                     "Prioridade",
@@ -827,7 +685,9 @@ function Students({ unitId, filterQuery, revision }: { unitId: string; filterQue
                     <td className="px-4 py-4 font-bold text-destructive">{money.format(s.overdue_amount)}</td>
                     <td className="px-4 py-4">{s.open_count} abertas · {s.overdue_count} vencidas</td>
                     <td className="px-4 py-4">{s.max_overdue_days} dias</td>
-                    <td className="px-4 py-4">{formatFinancialDate(s.next_due_date)}</td>
+                    <td className="px-4 py-4">{formatFinancialDate(s.next_due_date)}{s.next_due_days!==null&&<div className="text-xs font-semibold text-emerald-700">{s.next_due_days===0?"Hoje":`Faltam ${s.next_due_days} dias`}</div>}</td>
+                    <td className="px-4 py-4">{money.format(s.upcoming_amount)}</td>
+                    <td className="px-4 py-4">{money.format(s.due_today_amount)}</td>
                     <td className="px-4 py-4">{formatFinancialDate(s.last_contact_at)}</td>
                     <td className="px-4 py-4">{s.promised_date ? `${formatFinancialDate(s.promised_date)} · ${money.format(s.promised_amount ?? 0)}` : "—"}</td>
                     <td className="px-4 py-4"><Badge variant="outline">{s.priority_score}</Badge></td>

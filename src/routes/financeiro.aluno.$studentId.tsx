@@ -49,6 +49,8 @@ type Profile = {
     financial_lookup_status: string | null;
     overdue_amount: number;
     upcoming_amount: number;
+    due_today_amount: number;
+    open_amount: number;
     overdue_count: number;
     max_overdue_days: number;
     responsible_name: string | null;
@@ -63,6 +65,7 @@ type Profile = {
     interest_amount: number;
     total_amount: number;
     days_overdue: number;
+    signed_days: number;
     status: string;
     boleto_url: string | null;
     course_suspended: boolean;
@@ -200,6 +203,8 @@ function StudentFinancialProfile() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5 p-6">
+            <StatusLine icon={ReceiptText} label="Total em aberto" value={money.format(s.open_amount)}/>
+            <StatusLine icon={Clock3} label="Vence hoje" value={money.format(s.due_today_amount)}/>
             <StatusLine
               icon={ReceiptText}
               label="Valor vencido"
@@ -236,7 +241,7 @@ function StudentFinancialProfile() {
                     "Multa",
                     "Juros",
                     "Atualizado",
-                    "Atraso",
+                    "Prazo",
                     "Status",
                     "Boleto",
                   ].map((h) => (
@@ -254,7 +259,7 @@ function StudentFinancialProfile() {
                     <td className="px-4 py-4">{money.format(i.penalty_amount)}</td>
                     <td className="px-4 py-4">{money.format(i.interest_amount)}</td>
                     <td className="px-4 py-4 font-bold">{money.format(i.total_amount)}</td>
-                    <td className="px-4 py-4">{i.days_overdue} dias</td>
+                    <td className="px-4 py-4">{i.status==="not_returned"?"—":i.signed_days>0?`${i.signed_days} dias de atraso`:i.signed_days===0?"Hoje":`Faltam ${-i.signed_days} dias`}</td>
                     <td className="px-4 py-4">
                       <StatusBadge status={i.status} />
                     </td>

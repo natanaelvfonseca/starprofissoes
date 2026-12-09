@@ -1,3 +1,4 @@
+import { FINANCIAL_TODAY_SQL, LIVE_FINANCIAL_INSTALLMENTS } from "@/lib/financial-due-sql";
 import type { PoolClient } from "pg";
 import {
   buildFinancialFilterSql,
@@ -528,49 +529,100 @@ export async function getFinancialDashboard(unitId: string, params = new URLSear
   await ensureFinancialSchema();
   const filters = parseFinancialFilters(params);
   const filter = buildFinancialFilterSql(filters, 2);
-  const result = await queryDb(
-    `select
-      count(distinct i.student_id)::int total_students,
-      count(distinct i.enrollment_id)::int total_enrollments,
-      count(i.id)::int installments_count,
-      coalesce(sum(total_amount) filter(where status<>'not_returned'),0)::float total_open_amount,
+  // A single statement gives all charts and totals the same database snapshot.
+  const result = await queryDb(`
+    with base as (
+      select i.*, e.class_name,e.external_class_id,e.course_name,e.financial_lookup_status,s.full_name,s.cpf,s.phone,s.phone2,e.external_enrollment_id
+      from ${LIVE_FINANCIAL_INSTALLMENTS} i
+      join app_financial_students s on s.id=i.student_id and s.unit_id=$1
+      left join app_financial_enrollments e on e.id=i.enrollment_id and e.unit_id=$1
+      where i.unit_id=$1
+    ), scoped as (
+      select i.* from base i
+      join app_financial_students s on s.id=i.student_id and s.unit_id=$1
+      left join app_financial_enrollments e on e.id=i.enrollment_id and e.unit_id=$1
+      where true ${filter.sql}
+    ), open_rows as (select * from scoped where status<>'not_returned'),
+    aging as (
+      select case when days_overdue<=7 then '1-7' when days_overdue<=15 then '8-15'
+        when days_overdue<=30 then '16-30' when days_overdue<=60 then '31-60'
+        when days_overdue<=90 then '61-90' when days_overdue<=180 then '91-180'
+        when days_overdue<=365 then '181-365' else '366+' end bucket,
+        count(*)::int count,sum(total_amount)::float amount
+      from open_rows where status='overdue' group by 1
+    ), prevention as (
+      select case when signed_days=0 then 'today' when signed_days>=-7 then '1-7'
+        when signed_days>=-15 then '8-15' when signed_days>=-30 then '16-30'
+        when signed_days>=-60 then '31-60' when signed_days>=-90 then '61-90' else '91+' end bucket,
+        count(*)::int count,count(distinct student_id)::int students,sum(total_amount)::float amount
+      from open_rows where signed_days<=0 group by 1
+    ), calendar as (
+      select due_date::text day,count(*)::int count,count(distinct student_id)::int students,sum(total_amount)::float amount
+      from open_rows where signed_days between -30 and 0 group by due_date order by due_date
+    ), months as (
+      select to_char(due_date,'YYYY-MM') month_key,
+        coalesce(sum(total_amount) filter(where status='overdue'),0)::float overdue,
+        coalesce(sum(total_amount) filter(where status='due_today'),0)::float today,
+        coalesce(sum(total_amount) filter(where status='upcoming'),0)::float upcoming
+      from open_rows group by 1 order by 1
+    ), classes as (
+      select coalesce(min(nullif(btrim(class_name),'')),'Sem turma') name,coalesce(external_class_id,'') class_id,
+        min(class_name) filter_value,coalesce(string_agg(distinct btrim(course_name),' · '),'Sem curso') course,
+        count(distinct student_id)::int students,
+        count(distinct student_id) filter(where status='overdue')::int overdue_students,
+        count(distinct student_id) filter(where signed_days between -7 and 0)::int prevention_students,
+        coalesce(sum(total_amount) filter(where status='overdue'),0)::float overdue,
+        coalesce(sum(total_amount) filter(where status='due_today'),0)::float today,
+        coalesce(sum(total_amount) filter(where signed_days between -7 and -1),0)::float next7,
+        coalesce(sum(total_amount) filter(where signed_days<-7),0)::float later,
+        coalesce(sum(total_amount),0)::float total,
+        coalesce(max(days_overdue),0)::int max_delay,
+        min(due_date) filter(where signed_days<=0)::text next_due
+      from open_rows group by external_class_id,case when external_class_id is null or external_class_id='' then coalesce(nullif(btrim(class_name),''),'Sem turma') else null end
+    ), upcoming_students as (
+      select student_id,full_name,min(due_date)::text due_date,
+        (${FINANCIAL_TODAY_SQL}-min(due_date))::int signed_days,
+        count(*)::int count,sum(total_amount)::float amount,
+        string_agg(distinct class_name,', ') class_name
+      from open_rows where signed_days between -7 and 0 group by student_id,full_name
+      order by min(due_date),sum(total_amount) desc limit 8
+    )
+    select
+      ${FINANCIAL_TODAY_SQL}::text as_of,
+      (select last_successful_sync_at::text from app_financial_integrations where unit_id=$1 and provider='caez') last_sync,
+      (select coalesce(sum(total_amount),0)::float from base where status<>'not_returned') portfolio_total,
+      (select count(distinct student_id)::int from base where status<>'not_returned') portfolio_students,
+      (select count(*)::int from app_financial_students where unit_id=$1) registered_students,
+      (select count(*)::int from base where status='not_returned') not_returned_count,
+      count(distinct student_id)::int total_students,
+      count(distinct enrollment_id)::int total_enrollments,count(*)::int installments_count,
+      coalesce(sum(total_amount),0)::float total_open_amount,
       coalesce(sum(total_amount) filter(where status='overdue'),0)::float overdue_amount,
       count(*) filter(where status='overdue')::int overdue_count,
       coalesce(sum(total_amount) filter(where status='due_today'),0)::float due_today_amount,
       count(*) filter(where status='due_today')::int due_today_count,
       coalesce(sum(total_amount) filter(where status='upcoming'),0)::float upcoming_amount,
       count(*) filter(where status='upcoming')::int upcoming_count,
-      count(distinct i.student_id) filter(where i.status='overdue')::int students_overdue,
-      count(*) filter(where i.status='not_returned')::int not_returned_count
-     from app_financial_installments i
-     join app_financial_students s on s.id=i.student_id and s.unit_id=$1
-     left join app_financial_enrollments e on e.id=i.enrollment_id and e.unit_id=$1
-     where ${financialUnitSql()}${filter.sql}`,
-    [unitId, ...filter.values],
-  );
-  const extra = await queryDb<{
-    promises_today: number;
-    broken_promises: number;
-    not_found_financial_count: number;
-  }>(
-    `select
-      (select count(*)::int from app_financial_promises where unit_id=$1 and status='open' and promised_date=current_date) promises_today,
-      (select count(*)::int from app_financial_promises where unit_id=$1 and status='open' and promised_date<current_date) broken_promises,
-      (select count(*)::int from app_financial_enrollments where unit_id=$1 and financial_lookup_status='NOT_FOUND') not_found_financial_count`,
-    [unitId],
-  );
-  const aging = await queryDb<{ bucket: string; count: number; amount: number }>(
-    `select bucket,count(*)::int,coalesce(sum(total_amount),0)::float amount from (
-      select i.total_amount,case when i.days_overdue between 1 and 7 then '1-7' when i.days_overdue between 8 and 15 then '8-15'
-      when i.days_overdue between 16 and 30 then '16-30' when i.days_overdue between 31 and 60 then '31-60'
-      when i.days_overdue between 61 and 90 then '61-90' else '90+' end bucket
-      from app_financial_installments i
-      join app_financial_students s on s.id=i.student_id and s.unit_id=$1
-      left join app_financial_enrollments e on e.id=i.enrollment_id and e.unit_id=$1
-      where ${financialUnitSql()} and i.status='overdue'${filter.sql}) x group by bucket`,
-    [unitId, ...filter.values],
-  );
-  return { ...(result.rows[0] ?? {}), ...(extra.rows[0] ?? {}), aging: aging.rows };
+      count(distinct student_id) filter(where status='overdue')::int students_overdue,
+      count(distinct student_id) filter(where status='due_today')::int students_today,
+      count(distinct student_id) filter(where status='upcoming')::int students_upcoming,
+      coalesce(sum(total_amount) filter(where signed_days between -7 and -1),0)::float next7_amount,
+      coalesce(sum(total_amount) filter(where signed_days between -30 and -1),0)::float next30_amount,
+      count(distinct student_id) filter(where signed_days between -7 and 0)::int next7_students,
+      coalesce(max(days_overdue),0)::int max_overdue_days,
+      coalesce(avg(days_overdue) filter(where status='overdue'),0)::float avg_overdue_days,
+      min(-signed_days) filter(where status='upcoming')::int next_due_days,
+      (select count(*)::int from app_financial_promises where unit_id=$1 and status='open' and promised_date=${FINANCIAL_TODAY_SQL}) promises_today,
+      (select count(*)::int from app_financial_promises where unit_id=$1 and status='open' and promised_date<${FINANCIAL_TODAY_SQL}) broken_promises,
+      (select count(*)::int from app_financial_enrollments where unit_id=$1 and financial_lookup_status='NOT_FOUND') not_found_financial_count,
+      coalesce((select jsonb_agg(aging) from aging),'[]'::jsonb) aging,
+      coalesce((select jsonb_agg(prevention) from prevention),'[]'::jsonb) prevention,
+      coalesce((select jsonb_agg(calendar order by day) from calendar),'[]'::jsonb) calendar,
+      coalesce((select jsonb_agg(months order by month_key) from months),'[]'::jsonb) months,
+      coalesce((select jsonb_agg(classes order by total desc) from classes),'[]'::jsonb) classes,
+      coalesce((select jsonb_agg(upcoming_students order by due_date,amount desc) from upcoming_students),'[]'::jsonb) upcoming_students
+    from open_rows`, [unitId, ...filter.values]);
+  return result.rows[0];
 }
 
 export async function listTodayCollections(unitId: string, params = new URLSearchParams()) {
@@ -578,25 +630,25 @@ export async function listTodayCollections(unitId: string, params = new URLSearc
   const filters = parseFinancialFilters(params);
   const filter = buildFinancialFilterSql(filters, 2);
   const defaultScope =
-    !filters.hasPeriod && !filters.status ? " and i.status in ('overdue','due_today')" : "";
+    !filters.hasPeriod && !filters.status ? " and i.status in ('overdue','due_today')" : filters.status==="not_returned" ? "" : " and i.status<>'not_returned'";
   const result = await queryDb(
     `select i.id installment_id,s.id student_id,s.full_name,s.phone,e.course_name,e.class_name,e.external_enrollment_id,
-      i.responsible_name,i.responsible_phone,i.due_date::text,i.days_overdue,i.original_amount::float,
+      i.responsible_name,i.responsible_phone,i.due_date::text,i.days_overdue,i.signed_days,i.original_amount::float,
       i.penalty_amount::float,i.interest_amount::float,i.total_amount::float,
       i.status,i.course_suspended,a.performed_at::text last_contact_at,
       p.promised_date::text,p.promised_amount::float,
-      ((case when p.status='open' and p.promised_date<current_date then 100 when i.days_overdue>90 then 90
+      ((case when p.status='open' and p.promised_date<${FINANCIAL_TODAY_SQL} then 100 when i.days_overdue>90 then 90
         when i.days_overdue between 61 and 90 then 80 when i.days_overdue between 31 and 60 then 70
         when i.days_overdue between 16 and 30 then 50 when i.days_overdue between 8 and 15 then 35
         when i.days_overdue between 1 and 7 then 20 when i.status='due_today' then 10 else 0 end)
        + case when i.total_amount>=1000 then 15 when i.total_amount>=500 then 10 else 0 end
        + case when i.course_suspended then 20 else 0 end)::int score
-     from app_financial_installments i join app_financial_students s on s.id=i.student_id
-     left join app_financial_enrollments e on e.id=i.enrollment_id
+     from ${LIVE_FINANCIAL_INSTALLMENTS} i join app_financial_students s on s.id=i.student_id and s.unit_id=$1
+     left join app_financial_enrollments e on e.id=i.enrollment_id and e.unit_id=$1
      left join lateral(select performed_at from app_financial_collection_actions where unit_id=$1 and student_id=s.id order by performed_at desc limit 1)a on true
      left join lateral(select promised_date,promised_amount,status from app_financial_promises where unit_id=$1 and student_id=s.id and status='open' order by promised_date asc limit 1)p on true
      where ${financialUnitSql()}${defaultScope}${filter.sql}
-     order by ${financialOrderSql(filters)},score desc limit 500`,
+     order by ${params.has("sort") ? financialOrderSql(filters)+",score desc" : "score desc,i.due_date asc"},i.id limit 500`,
     [unitId, ...filter.values],
   );
   return result.rows;
@@ -610,7 +662,7 @@ export async function listFinancialStudents(unitId: string, params: URLSearchPar
   const pageSize = Math.min(100, Math.max(10, Number(params.get("pageSize") ?? 25) || 25));
   const limitParameter = 2 + filter.values.length;
   const offsetParameter = limitParameter + 1;
-  const sortColumn = { due_date: "next_due_date", days_overdue: "max_overdue_days", amount: "open_amount" }[financialFilters.sort];
+  const sortColumn = { due_date: "sort_due_date", days_overdue: "max_overdue_days", amount: "open_amount" }[financialFilters.sort];
   const order = params.has("sort") ? `${sortColumn} ${financialFilters.direction} nulls last, priority_score desc` : "priority_score desc,max_overdue_days desc";
   const result = await queryDb(
     `with rows as (
@@ -625,10 +677,14 @@ export async function listFinancialStudents(unitId: string, params: URLSearchPar
         count(i.id) filter(where i.status='overdue')::int overdue_count,
         count(i.id) filter(where i.status in ('overdue','due_today','upcoming'))::int open_count,
         coalesce(max(i.days_overdue) filter(where i.status='overdue'),0)::int max_overdue_days,
-        min(i.due_date) filter(where i.status in ('overdue','due_today','upcoming'))::text next_due_date,
+        min(i.due_date) filter(where i.status in ('overdue','due_today','upcoming'))::text sort_due_date,
+        min(i.due_date) filter(where i.status in ('due_today','upcoming'))::text next_due_date,
+        min(-i.signed_days) filter(where i.status in ('due_today','upcoming'))::int next_due_days,
+        coalesce(sum(i.total_amount) filter(where i.status='upcoming'),0)::float upcoming_amount,
+        coalesce(sum(i.total_amount) filter(where i.status='due_today'),0)::float due_today_amount,
         a.performed_at::text last_contact_at,p.promised_date::text,p.promised_amount::float,
         coalesce(max(case when i.id is not null and i.status in ('overdue','due_today','upcoming') then
-          (case when p.promised_date<current_date then 100 when i.days_overdue>90 then 90
+          (case when p.promised_date<${FINANCIAL_TODAY_SQL} then 100 when i.days_overdue>90 then 90
           when i.days_overdue between 61 and 90 then 80 when i.days_overdue between 31 and 60 then 70
           when i.days_overdue between 16 and 30 then 50 when i.days_overdue between 8 and 15 then 35
           when i.days_overdue between 1 and 7 then 20 when i.status='due_today' then 10 else 0 end)
@@ -636,10 +692,10 @@ export async function listFinancialStudents(unitId: string, params: URLSearchPar
           + case when i.course_suspended then 20 else 0 end else 0 end),0)::int priority_score
       from app_financial_students s
       left join app_financial_enrollments e on e.student_id=s.id and e.unit_id=$1
-      left join app_financial_installments i on i.enrollment_id=e.id and i.unit_id=$1 and i.student_id=s.id
+      left join ${LIVE_FINANCIAL_INSTALLMENTS} i on i.enrollment_id=e.id and i.unit_id=$1 and i.student_id=s.id
       left join lateral(select performed_at from app_financial_collection_actions where unit_id=$1 and student_id=s.id order by performed_at desc limit 1)a on true
       left join lateral(select promised_date,promised_amount from app_financial_promises where unit_id=$1 and student_id=s.id and status='open' order by promised_date asc limit 1)p on true
-      where ${financialUnitSql("s")}${filter.sql}
+      where ${financialUnitSql("s")}${filter.sql}${financialFilters.status==="not_returned"?"":" and (i.id is null or i.status<>'not_returned')"}
       group by s.id,s.full_name,s.phone,a.performed_at,p.promised_date,p.promised_amount
     )
     select *,count(*) over()::int total_count from rows order by ${order},full_name asc,id asc limit $${limitParameter} offset $${offsetParameter}`,
@@ -666,6 +722,8 @@ export async function getFinancialStudentProfile(unitId: string, studentId: stri
       e.course_name,e.class_name,e.enrollment_date,e.start_date,e.end_date,e.financial_lookup_status,
       coalesce(fin.overdue_amount,0)::float overdue_amount,
       coalesce(fin.upcoming_amount,0)::float upcoming_amount,
+      coalesce(fin.due_today_amount,0)::float due_today_amount,
+      coalesce(fin.open_amount,0)::float open_amount,
       coalesce(fin.overdue_count,0)::int overdue_count,
       coalesce(fin.max_overdue_days,0)::int max_overdue_days,
       fin.responsible_name,fin.responsible_phone,fin.responsible_email
@@ -682,10 +740,11 @@ export async function getFinancialStudentProfile(unitId: string, studentId: stri
      left join lateral (
        select sum(total_amount) filter(where status='overdue') overdue_amount,
          sum(total_amount) filter(where status='upcoming') upcoming_amount,
+         sum(total_amount) filter(where status='due_today') due_today_amount,sum(total_amount) open_amount,
          count(*) filter(where status='overdue') overdue_count,
          max(days_overdue) filter(where status='overdue') max_overdue_days,
          max(responsible_name) responsible_name,max(responsible_phone) responsible_phone,max(responsible_email) responsible_email
-       from app_financial_installments where unit_id=$1 and student_id=s.id and status<>'not_returned'
+       from ${LIVE_FINANCIAL_INSTALLMENTS} live where unit_id=$1 and student_id=s.id and status<>'not_returned'
      ) fin on true
      where s.unit_id=$1 and s.id=$2 limit 1`,
     [unitId, studentId],
@@ -693,7 +752,7 @@ export async function getFinancialStudentProfile(unitId: string, studentId: stri
   if (!student.rows[0]) return null;
   const installments = await queryDb(
     `select id,due_date::text,original_amount::float,penalty_amount::float,interest_amount::float,total_amount::float,
-      days_overdue,status,boleto_url,course_suspended,restriction_type from app_financial_installments
+      days_overdue,signed_days,status,boleto_url,course_suspended,restriction_type from ${LIVE_FINANCIAL_INSTALLMENTS} live
      where unit_id=$1 and student_id=$2 order by due_date asc`,
     [unitId, studentId],
   );
@@ -704,7 +763,7 @@ export async function getFinancialStudentProfile(unitId: string, studentId: stri
   );
   const promises = await queryDb(
     `select id,installment_id,promised_date::text,promised_amount::float,
-      case when status='open' and promised_date<current_date then 'broken' else status end status,notes,created_at::text
+      case when status='open' and promised_date<${FINANCIAL_TODAY_SQL} then 'broken' else status end status,notes,created_at::text
      from app_financial_promises where unit_id=$1 and student_id=$2 order by created_at desc`,
     [unitId, studentId],
   );
