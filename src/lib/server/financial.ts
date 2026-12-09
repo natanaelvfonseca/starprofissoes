@@ -610,16 +610,39 @@ export async function listFinancialStudents(unitId: string, params: URLSearchPar
   const pageSize = Math.min(100, Math.max(10, Number(params.get("pageSize") ?? 25) || 25));
   const limitParameter = 2 + filter.values.length;
   const offsetParameter = limitParameter + 1;
+  const sortColumn = { due_date: "next_due_date", days_overdue: "max_overdue_days", amount: "open_amount" }[financialFilters.sort];
+  const order = params.has("sort") ? `${sortColumn} ${financialFilters.direction} nulls last, priority_score desc` : "priority_score desc,max_overdue_days desc";
   const result = await queryDb(
-    `with rows as(select s.id,s.full_name,s.phone,e.external_enrollment_id,e.course_name,e.class_name,e.financial_lookup_status,
-       coalesce(sum(i.total_amount) filter(where i.status='overdue'),0)::float overdue_amount,
-       count(i.id) filter(where i.status='overdue')::int overdue_count,
-       coalesce(max(i.days_overdue) filter(where i.status='overdue'),0)::int max_overdue_days
-     from app_financial_students s left join app_financial_enrollments e on e.student_id=s.id and e.unit_id=$1
-     left join app_financial_installments i on i.enrollment_id=e.id and i.unit_id=$1
-     where ${financialUnitSql("s")}${filter.sql}
-     group by s.id,s.full_name,s.phone,e.external_enrollment_id,e.course_name,e.class_name,e.financial_lookup_status)
-     select *,count(*) over()::int total_count from rows order by max_overdue_days desc,full_name asc limit $${limitParameter} offset $${offsetParameter}`,
+    `with rows as (
+      select s.id,s.full_name,s.phone,
+        string_agg(distinct e.external_enrollment_id, ', ' order by e.external_enrollment_id) external_enrollment_id,
+        string_agg(distinct e.course_name, ', ' order by e.course_name) course_name,
+        string_agg(distinct e.class_name, ', ' order by e.class_name) class_name,
+        string_agg(distinct e.financial_lookup_status, ', ' order by e.financial_lookup_status) financial_lookup_status,
+        max(i.responsible_name) responsible_name,max(i.responsible_phone) responsible_phone,
+        coalesce(sum(i.total_amount) filter(where i.status in ('overdue','due_today','upcoming')),0)::float open_amount,
+        coalesce(sum(i.total_amount) filter(where i.status='overdue'),0)::float overdue_amount,
+        count(i.id) filter(where i.status='overdue')::int overdue_count,
+        count(i.id) filter(where i.status in ('overdue','due_today','upcoming'))::int open_count,
+        coalesce(max(i.days_overdue) filter(where i.status='overdue'),0)::int max_overdue_days,
+        min(i.due_date) filter(where i.status in ('overdue','due_today','upcoming'))::text next_due_date,
+        a.performed_at::text last_contact_at,p.promised_date::text,p.promised_amount::float,
+        coalesce(max(case when i.id is not null and i.status in ('overdue','due_today','upcoming') then
+          (case when p.promised_date<current_date then 100 when i.days_overdue>90 then 90
+          when i.days_overdue between 61 and 90 then 80 when i.days_overdue between 31 and 60 then 70
+          when i.days_overdue between 16 and 30 then 50 when i.days_overdue between 8 and 15 then 35
+          when i.days_overdue between 1 and 7 then 20 when i.status='due_today' then 10 else 0 end)
+          + case when i.total_amount>=1000 then 15 when i.total_amount>=500 then 10 else 0 end
+          + case when i.course_suspended then 20 else 0 end else 0 end),0)::int priority_score
+      from app_financial_students s
+      left join app_financial_enrollments e on e.student_id=s.id and e.unit_id=$1
+      left join app_financial_installments i on i.enrollment_id=e.id and i.unit_id=$1 and i.student_id=s.id
+      left join lateral(select performed_at from app_financial_collection_actions where unit_id=$1 and student_id=s.id order by performed_at desc limit 1)a on true
+      left join lateral(select promised_date,promised_amount from app_financial_promises where unit_id=$1 and student_id=s.id and status='open' order by promised_date asc limit 1)p on true
+      where ${financialUnitSql("s")}${filter.sql}
+      group by s.id,s.full_name,s.phone,a.performed_at,p.promised_date,p.promised_amount
+    )
+    select *,count(*) over()::int total_count from rows order by ${order},full_name asc,id asc limit $${limitParameter} offset $${offsetParameter}`,
     [unitId, ...filter.values, pageSize, (page - 1) * pageSize],
   );
   const filters = await queryDb<{ courses: Array<string>; classes: Array<string> }>(

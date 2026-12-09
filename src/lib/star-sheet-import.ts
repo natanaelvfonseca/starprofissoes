@@ -5,20 +5,15 @@ const pick=(row:Record<string,string>,...names:string[])=>names.map(n=>row[accen
 const digits=(s:string)=>s.replace(/\D/g,"");
 export type DebtCurrency = "BRL" | "ARS" | "UNKNOWN";
 
-/** A coluna ARGENTINO da carteira identifica a moeda informada pela operação.
- *  Se houver coluna MOEDA explícita, ela tem prioridade. */
-export function currencyForDebtRow(row:Record<string,string>,isStarDebtSheet:boolean):DebtCurrency {
+/** A operação da Star usa reais. Não inferir moeda pela nacionalidade.
+ * Moedas divergentes ou símbolos ambíguos ficam para conferência. */
+export function currencyForDebtRow(row:Record<string,string>,_isStarDebtSheet:boolean):DebtCurrency {
   const named=pick(row,"moeda","currency","divisa").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
-  if(["ARS","PESO ARGENTINO","PESOS ARGENTINOS","PESOS"].includes(named))return "ARS";
-  if(["BRL","REAL","REAIS","REAL BRASILEIRO"].includes(named))return "BRL";
-  if(named)return "UNKNOWN";
-  const sourceAmount=pick(row,"deve","valor","valor parcela","valor original");
-  if(/\bPESOS?(?:\s+ARGENTINOS?)?\s*$/i.test(sourceAmount))return "ARS";
-  if(!isStarDebtSheet)return "BRL";
-  const argentino=pick(row,"argentino").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
-  if(argentino==="SIM")return "ARS";
-  if(argentino==="NAO")return "BRL";
-  return "UNKNOWN";
+  if(named&&!["BRL","REAL","REAIS","REAL BRASILEIRO"].includes(named))return "UNKNOWN";
+  const sourceAmount=pick(row,"deve","valor","valor parcela","valor original","valor titulo","valor do titulo");
+  if(/\b(?:ARS|USD|EUR|PESOS?|DOLAR(?:ES)?)\b|[€£¥]/i.test(sourceAmount))return "UNKNOWN";
+  if(!named&&/^\s*\$/.test(sourceAmount))return "UNKNOWN";
+  return "BRL";
 }
 
 function amount(s:string){

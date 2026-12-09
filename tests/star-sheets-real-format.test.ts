@@ -35,12 +35,12 @@ test("todos os 4 contatos são importados mesmo sem vencimento e com valor textu
  assert.equal(entries[2].rawDebt,"R$ 100,00 + valor adicional");
  assert.ok(entries.every(p=>p.status==="open"&&p.due===null));
  assert.equal(entries[0].phone,"12999999999");
- assert.deepEqual(entries.map(p=>p.currency),["ARS","BRL","BRL","UNKNOWN"]);
+ assert.deepEqual(entries.map(p=>p.currency),["BRL","BRL","BRL","UNKNOWN"]);
 });
 
-test("a indicação ARGENTINO prevalece sobre o símbolo R$ da célula",()=>{
+test("a nacionalidade não determina a moeda na Star",()=>{
  const rows=parseCsv(sample);
- assert.equal(currencyForDebtRow(rows[0],true),"ARS");
+ assert.equal(currencyForDebtRow(rows[0],true),"BRL");
  assert.equal(currencyForDebtRow(rows[1],true),"BRL");
  assert.equal(currencyForDebtRow(rows[3],true),"UNKNOWN");
  assert.equal(currencyForDebtRow({...rows[0],moeda:"BRL"},true),"BRL");
@@ -70,7 +70,7 @@ test("formatação separa pesos argentinos e reais e não inventa montantes",()=
  assert.match(formatDebtMoney(1234.5,"UNKNOWN"),/moeda a confirmar/);
 });
 
-test("valores com sufixo PESOS são interpretados sem conversão cambial",()=>{
+test("valores com moeda divergente são preservados para conferência",()=>{
  const sheet=[
   '"NOME","TELEFONE","ARGENTINO","DEVE ","CURSO","DATA DE VENCIMENTO"',
   '"Pessoa peso um","12000000001","SIM","150.000 PESOS","MP",""',
@@ -82,7 +82,9 @@ test("valores com sufixo PESOS são interpretados sem conversão cambial",()=>{
  assert.equal(result.total,4);
  assert.equal(result.applied,4);
  assert.equal(result.amountToReview,0);
- assert.equal(result.currencyToReview,0);
+ assert.equal(result.currencyToReview,4);
  assert.deepEqual(result.parsed.map(x=>x?.open),[150000,25000,20000,15000]);
- assert.ok(result.parsed.every(x=>x?.currency==="ARS"&&x.status==="open"&&x.due===null));
+ assert.ok(result.parsed.every(x=>x?.currency==="UNKNOWN"&&x.status==="open"&&x.due===null));
 });
+
+test("planilha brasileira sem coluna de nacionalidade usa BRL",()=>{ const r=prepareCollectionImport("NOME;TELEFONE;DEVE;CURSO\nAluno QA;47999990000;120,00;Curso QA","google_sheets","qa-sheet");assert.equal(r.parsed[0]?.currency,"BRL");assert.equal(r.parsed[0]?.open,120);assert.equal(r.currencyToReview,0);});

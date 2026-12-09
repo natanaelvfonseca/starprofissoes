@@ -63,7 +63,7 @@ export function CollectionActionsPanel({title,unitId,onClose}:{
       <span className="font-semibold text-red-700">{title.overdue_days!=null&&title.overdue_days>0?title.overdue_days+" dias de atraso":title.due_date?"A vencer":"Vencimento a conferir"}</span>
      </div>
      {title.open_amount===null&&title.amount_original?<p className="mt-2 text-xs text-amber-800">Valor na planilha: {title.amount_original} (revisar antes de negociar).</p>:null}
-    {title.currency_code==="ARS"&&/^R\$/i.test(title.amount_original.trim())?<p className="mt-2 text-xs text-amber-800">A planilha apresenta o símbolo R$ ({title.amount_original}), mas a coluna ARGENTINO indica ARS. Confirme a moeda antes de negociar.</p>:null}
+    {title.currency_code==="ARS"&&/^R\$/i.test(title.amount_original.trim())?<p className="mt-2 text-xs text-amber-800">A moeda registrada diverge do símbolo R$ ({title.amount_original}). Confirme a moeda antes de negociar.</p>:null}
     {title.currency_code==="UNKNOWN"?<p className="mt-2 text-xs font-semibold text-amber-800">Confirme a moeda antes de registrar um acordo.</p>:null}
     {title.responsible_name?<p className="mt-2 text-xs text-slate-500">Responsável financeiro: {title.responsible_name}</p>:null}
      {title.phone?<p className="mt-1 text-xs text-slate-500">Telefone registrado: {title.phone}</p>:null}

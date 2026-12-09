@@ -1,11 +1,9 @@
-import { CollectionDashboard } from "@/components/star/CollectionDashboard";
 import * as React from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
   ArrowUpDown,
   CalendarClock,
-  CircleDollarSign,
   Clock3,
   LayoutDashboard,
   ListChecks,
@@ -14,7 +12,6 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  Users,
   WalletCards,
   X,
 } from "lucide-react";
@@ -45,7 +42,7 @@ import {
 } from "@/lib/financial-unit-state";
 import { cn } from "@/lib/utils";
 
-type FinancialPage = "dashboard" | "central" | "students";
+type FinancialPage = "dashboard" | "central";
 type DashboardData = {
   total_students: number;
   total_enrollments: number;
@@ -96,6 +93,15 @@ type StudentRow = {
   overdue_amount: number;
   overdue_count: number;
   max_overdue_days: number;
+  responsible_name: string | null;
+  responsible_phone: string | null;
+  open_amount: number;
+  open_count: number;
+  next_due_date: string | null;
+  last_contact_at: string | null;
+  promised_date: string | null;
+  promised_amount: number | null;
+  priority_score: number;
 };
 type StudentsData = {
   students: Array<StudentRow>;
@@ -142,7 +148,6 @@ type IntegrationResponse = { configured: boolean; integration: IntegrationState 
 const tabs = [
   { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
   { id: "central" as const, label: "Central de Cobrança", icon: ListChecks },
-  { id: "students" as const, label: "Alunos", icon: Users },
 ];
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const EMPTY_COLLECTIONS: Array<CollectionRow> = [];
@@ -198,6 +203,7 @@ function FinancialPageRoute() {
   const [integrationConfigured, setIntegrationConfigured] = React.useState<boolean | null>(null);
   const [loadedUnitId, setLoadedUnitId] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+  const [revision, setRevision] = React.useState(0);
   const requestVersion = React.useRef(0);
   const activeUnitId = React.useRef(unitId);
   activeUnitId.current = unitId;
@@ -282,14 +288,13 @@ function FinancialPageRoute() {
         title="Dashboard financeiro"
         description={`Cobranças e recebíveis · Unidade: ${session?.activeUnit?.name ?? "não selecionada"}`}
         actions={
-          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+          <Button variant="outline" onClick={() => { void load(); setRevision(v=>v+1); }} disabled={loading}>
             {loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}Atualizar
           </Button>
         }
       />
-      {page === "dashboard" && session && unitId && canViewFinancial(session.user.role) ? <CollectionDashboard key={unitId} unitId={unitId} /> : null}
       <h2 className="text-lg font-bold">Financeiro CAEZ</h2>
-      <p className="text-xs text-muted-foreground">Os valores do CAEZ e da carteira de planilhas são exibidos separadamente para evitar dupla contagem.</p>
+      <p className="text-xs text-muted-foreground">Indicadores de alunos, matrículas e parcelas da unidade selecionada, sincronizados pelo CAEZ.</p>
       <FinancialFilterBar
         value={search}
         options={visibleOptions}
@@ -334,22 +339,7 @@ function FinancialPageRoute() {
         <Dashboard data={visibleDashboard} collections={visibleCollections} />
       ) : null}
       {page === "central" ? (
-        <DailyCollection
-          rows={visibleCollections}
-          search={search}
-          onSort={(sort) => {
-            void navigate({
-              search: {
-                ...search,
-                sort,
-                direction: search.sort === sort && search.direction !== "asc" ? "asc" : "desc",
-              },
-            });
-          }}
-        />
-      ) : null}
-      {page === "students" ? (
-        <Students key={unitId} unitId={unitId} filterQuery={filterQuery} />
+        <Students key={unitId+":"+filterQuery} unitId={unitId} filterQuery={filterQuery} revision={revision} />
       ) : null}
     </div>
   );
@@ -709,142 +699,6 @@ function Indicator({ label, value, danger }: { label: string; value: number; dan
     </div>
   );
 }
-const installmentStatusLabel: Record<string, string> = {
-  overdue: "Em atraso",
-  due_today: "Vence hoje",
-  upcoming: "A vencer",
-  not_returned: "Não retornado",
-};
-
-function DailyCollection({
-  rows,
-  search,
-  onSort,
-}: {
-  rows: Array<CollectionRow>;
-  search: FinanceSearch;
-  onSort: (sort: string) => void;
-}) {
-  const sortHeader = (label: string, sort: string) => (
-    <button
-      className="inline-flex items-center gap-1 hover:text-foreground"
-      onClick={() => onSort(sort)}
-    >
-      {label} <ArrowUpDown className="h-3.5 w-3.5" />
-    </button>
-  );
-  return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-gold">
-          Central de Cobrança
-        </p>
-        <h2 className="mt-2 text-2xl font-bold">
-          {search.start_date || search.end_date ? "Recebíveis do período" : "Prioridades do dia"}
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Score determinístico por promessa, atraso, valor e suspensão.
-        </p>
-      </div>
-      <section className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Ações prioritárias" value={rows.length} icon={ListChecks} />
-        <StatCard
-          label="Promessas quebradas"
-          value={
-            rows.filter(
-              (r) => r.promised_date && r.promised_date < new Date().toISOString().slice(0, 10),
-            ).length
-          }
-          icon={AlertTriangle}
-          accent="warning"
-        />
-        <StatCard
-          label="Valor na fila"
-          value={money.format(rows.reduce((sum, r) => sum + r.total_amount, 0))}
-          icon={CircleDollarSign}
-          accent="gold"
-        />
-      </section>
-      <Card className="overflow-hidden">
-        <CardContent className="overflow-x-auto p-0">
-          {rows.length ? (
-            <table className="w-full min-w-[1650px] text-sm">
-              <thead className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3">Aluno</th>
-                  <th className="px-4 py-3">Responsável</th>
-                  <th className="px-4 py-3">Telefone</th>
-                  <th className="px-4 py-3">Curso</th>
-                  <th className="px-4 py-3">Turma</th>
-                  <th className="px-4 py-3">{sortHeader("Vencimento", "due_date")}</th>
-                  <th className="px-4 py-3">{sortHeader("Dias de atraso", "days_overdue")}</th>
-                  <th className="px-4 py-3">Valor original</th>
-                  <th className="px-4 py-3">Juros/Multa</th>
-                  <th className="px-4 py-3">{sortHeader("Valor atual", "amount")}</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Último contato</th>
-                  <th className="px-4 py-3">Promessa</th>
-                  <th className="px-4 py-3">Prioridade</th>
-                  <th className="px-4 py-3">Ação</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {rows.map((row) => (
-                  <tr key={row.installment_id} className="hover:bg-muted/30">
-                    <td className="px-4 py-4">
-                      <div className="font-semibold">{row.full_name}</div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <div>{row.responsible_name || "Próprio aluno"}</div>
-                    </td>
-                    <td className="px-4 py-4">{row.responsible_phone || row.phone || "—"}</td>
-                    <td className="px-4 py-4">{row.course_name || "—"}</td>
-                    <td className="px-4 py-4">{row.class_name || "—"}</td>
-                    <td className="px-4 py-4">{formatFinancialDate(row.due_date)}</td>
-                    <td className="px-4 py-4 font-semibold text-destructive">
-                      {row.days_overdue > 0 ? row.days_overdue : "—"}
-                    </td>
-                    <td className="px-4 py-4">{money.format(row.original_amount)}</td>
-                    <td className="px-4 py-4">
-                      {money.format(row.penalty_amount + row.interest_amount)}
-                    </td>
-                    <td className="px-4 py-4 font-bold">{money.format(row.total_amount)}</td>
-                    <td className="px-4 py-4">
-                      <Badge variant="outline">
-                        {installmentStatusLabel[row.status] ?? row.status}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-4">{formatFinancialDate(row.last_contact_at)}</td>
-                    <td className="px-4 py-4">
-                      {row.promised_date
-                        ? `${formatFinancialDate(row.promised_date)} · ${money.format(row.promised_amount ?? 0)}`
-                        : "—"}
-                    </td>
-                    <td className="px-4 py-4">
-                      <Badge variant="outline">{row.score}</Badge>
-                    </td>
-                    <td className="px-4 py-4">
-                      <Button asChild size="sm" variant="outline">
-                        <Link
-                          to="/financeiro/aluno/$studentId"
-                          params={{ studentId: row.student_id }}
-                        >
-                          Abrir perfil
-                        </Link>
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <Empty>Nenhuma parcela encontrada para os filtros selecionados.</Empty>
-          )}
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
 function Filter({
   value,
   onChange,
@@ -890,40 +744,39 @@ function LookupBadge({ status }: { status: string | null }) {
     </Badge>
   );
 }
-function Students({ unitId, filterQuery }: { unitId: string; filterQuery: string }) {
+function Students({ unitId, filterQuery, revision }: { unitId: string; filterQuery: string; revision: number }) {
   const [data, setData] = React.useState<StudentsData | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [page, setPage] = React.useState(1);
   React.useEffect(() => setPage(1), [filterQuery]);
-  const load = React.useCallback(async () => {
-    if (!unitId) return;
-    setLoading(true);
-    try {
-      const q = new URLSearchParams(filterQuery);
-      q.set("unit_id", unitId);
-      q.set("page", String(page));
-      q.set("pageSize", "25");
-      setData(
-        await readJson<StudentsData>(
-          await fetch(`/api/financeiro/students?${q}`, { credentials: "same-origin" }),
-        ),
-      );
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao listar alunos.");
-    } finally {
-      setLoading(false);
-    }
-  }, [filterQuery, unitId, page]);
   React.useEffect(() => {
+    if (!unitId) return;
+    const controller = new AbortController();
+    const load = async () => {
+      setLoading(true);
+      try {
+        const q = new URLSearchParams(filterQuery);
+        q.set("unit_id", unitId);
+        q.set("page", String(page));
+        q.set("pageSize", "25");
+        const result = await readJson<StudentsData>(await fetch(`/api/financeiro/students?${q}`, { credentials: "same-origin",signal:controller.signal }));
+        if (!controller.signal.aborted) setData(result);
+      } catch (e) {
+        if (!controller.signal.aborted) toast.error(e instanceof Error ? e.message : "Falha ao listar alunos.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
     void load();
-  }, [load]);
+    return () => controller.abort();
+  }, [filterQuery, unitId, page, revision]);
   return (
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Alunos e situação financeira</CardTitle>
+          <CardTitle>Central de Cobrança · Alunos</CardTitle>
           <CardDescription>
-            Visão consolidada conforme os filtros aplicados no topo.
+            Uma linha por aluno, com matrículas, recebíveis e prioridade de cobrança. Use os filtros para localizar os casos que precisam de atenção.
           </CardDescription>
         </CardHeader>
       </Card>
@@ -932,7 +785,7 @@ function Students({ unitId, filterQuery }: { unitId: string; filterQuery: string
           {loading && !data ? (
             <Empty>Carregando...</Empty>
           ) : data?.students.length ? (
-            <table className="w-full min-w-[1000px] text-sm">
+            <table className="w-full min-w-[1500px] text-sm">
               <thead className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                 <tr>
                   {[
@@ -940,11 +793,16 @@ function Students({ unitId, filterQuery }: { unitId: string; filterQuery: string
                     "Curso",
                     "Turma",
                     "Matrícula",
+                    "Em aberto",
                     "Vencido",
                     "Parcelas",
                     "Maior atraso",
-                    "Status",
-                    "",
+                    "Vencimento",
+                    "Último contato",
+                    "Promessa",
+                    "Prioridade",
+                    "Status CAEZ",
+                    "Ação",
                   ].map((h) => (
                     <th key={h} className="px-4 py-3">
                       {h}
@@ -954,26 +812,32 @@ function Students({ unitId, filterQuery }: { unitId: string; filterQuery: string
               </thead>
               <tbody className="divide-y">
                 {data.students.map((s) => (
-                  <tr key={`${s.id}-${s.external_enrollment_id}`}>
+                  <tr key={s.id} className="hover:bg-muted/30">
                     <td className="px-4 py-4">
                       <div className="font-semibold">{s.full_name}</div>
                       <div className="text-xs text-muted-foreground">
-                        {s.phone || "Sem telefone"}
+                        {s.responsible_phone || s.phone || "Sem telefone"}
+                        {s.responsible_name ? <div>Resp.: {s.responsible_name}</div> : null}
                       </div>
                     </td>
                     <td className="px-4 py-4">{s.course_name || "—"}</td>
                     <td className="px-4 py-4">{s.class_name || "—"}</td>
                     <td className="px-4 py-4">{s.external_enrollment_id || "—"}</td>
-                    <td className="px-4 py-4 font-bold">{money.format(s.overdue_amount)}</td>
-                    <td className="px-4 py-4">{s.overdue_count}</td>
+                    <td className="px-4 py-4 font-bold">{money.format(s.open_amount)}</td>
+                    <td className="px-4 py-4 font-bold text-destructive">{money.format(s.overdue_amount)}</td>
+                    <td className="px-4 py-4">{s.open_count} abertas · {s.overdue_count} vencidas</td>
                     <td className="px-4 py-4">{s.max_overdue_days} dias</td>
+                    <td className="px-4 py-4">{formatFinancialDate(s.next_due_date)}</td>
+                    <td className="px-4 py-4">{formatFinancialDate(s.last_contact_at)}</td>
+                    <td className="px-4 py-4">{s.promised_date ? `${formatFinancialDate(s.promised_date)} · ${money.format(s.promised_amount ?? 0)}` : "—"}</td>
+                    <td className="px-4 py-4"><Badge variant="outline">{s.priority_score}</Badge></td>
                     <td className="px-4 py-4">
-                      <LookupBadge status={s.financial_lookup_status} />
+                      {(s.financial_lookup_status?.split(", ") ?? [""]).map(status=><LookupBadge key={status} status={status}/>)}
                     </td>
                     <td className="px-4 py-4">
                       <Button asChild size="sm" variant="outline">
                         <Link to="/financeiro/aluno/$studentId" params={{ studentId: s.id }}>
-                          Abrir
+                          Abrir perfil
                         </Link>
                       </Button>
                     </td>
@@ -988,7 +852,7 @@ function Students({ unitId, filterQuery }: { unitId: string; filterQuery: string
       </Card>
       {data ? (
         <div className="flex items-center justify-between text-sm text-muted-foreground">
-          <span>{data.total} registros</span>
+          <span>{data.total} alunos</span>
           <div className="flex gap-2">
             <Button
               variant="outline"

@@ -56,7 +56,7 @@ function CollectionPage(){
  const rows=data?.titles??[];
  if(!allowed)return <div className="rounded-2xl bg-white p-10 text-slate-600">Acesso restrito à direção e equipe autorizada.</div>;
  return <div className="mx-auto max-w-[1630px] space-y-5 pb-10">
-  <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[.18em] text-[#16006C]">Financeiro da Star</p><h1 className="mt-1 text-[28px] font-extrabold text-[#1B1D24]">Carteira de Cobrança</h1><p className="text-sm text-slate-500">Carteira de contatos com valores em reais e pesos argentinos, sem exigir data de vencimento.</p></div>
+  <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[.18em] text-[#16006C]">Financeiro da Star</p><h1 className="mt-1 text-[28px] font-extrabold text-[#1B1D24]">Carteira de Cobrança</h1><p className="text-sm text-slate-500">Carteira de contatos com valores em reais, sem exigir data de vencimento.</p></div>
   <div className="flex gap-2"><button onClick={()=>setCounter(v=>v+1)} disabled={busy} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 hover:border-orange-300"><RefreshCw className={`h-4 w-4 ${busy?"animate-spin":""}`}/> Atualizar</button>
    {canImport?<label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[#16006C] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#281080]"><UploadCloud className="h-4 w-4"/>{sending?"Importando...":"Importar planilha CSV"}<input className="sr-only" type="file" accept=".csv,text/csv" disabled={sending} onChange={onFile}/></label>:null}</div></header>
   {error?<div role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"><AlertCircle className="h-4 w-4"/>{error}</div>:null}
@@ -65,13 +65,13 @@ function CollectionPage(){
   {(Number(data?.summary.amountToReview??0)>0||Number(data?.summary.currencyToReview??0)>0)?<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
     <strong>Conferência de valores:</strong> {data?.summary.amountToReview??0} contato(s) com valor não interpretado como número e {data?.summary.currencyToReview??0} com moeda não identificada. Permanecem disponíveis para acompanhamento sem inventar valores.
   </div>:null}
-  <p className="text-xs text-slate-500">Moeda inferida da coluna <strong>ARGENTINO</strong>: SIM = ARS, NÃO = BRL. A coluna MOEDA, quando preenchida, tem prioridade. Sem conversão cambial.</p>
+  <p className="text-xs text-slate-500">Os valores da Star são registrados em reais (BRL). Valores com moeda divergente precisam de conferência.</p>
   <CommunicationQueue unitId={unitId} canPrepare={canImport} revision={counter}/>
   <section className="overflow-hidden rounded-[20px] border border-slate-200 bg-white">
    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4"><div><h2 className="text-lg font-bold text-[#22242A]">Carteira de alunos</h2><p className="text-xs text-slate-500">Contatos da aba selecionada no Google Sheets; valores não conciliados com pagamentos</p></div><div className="flex flex-wrap gap-2">
     <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2"><Search className="h-4 w-4 text-slate-400"/><input value={search} onChange={e=>{setSearch(e.target.value);setPage(1)}} placeholder="Buscar aluno ou curso" className="w-44 bg-transparent text-sm outline-none sm:w-56"/></label>
     <select aria-label="Filtrar moeda" value={currencyFilter} onChange={e=>{setCurrencyFilter(e.target.value as typeof currencyFilter);setPage(1)}} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">
-     <option value="">Todas as moedas</option><option value="BRL">BRL · Reais</option><option value="ARS">ARS · Pesos argentinos</option><option value="UNKNOWN">Moeda a confirmar</option>
+     <option value="">Todas as moedas</option><option value="BRL">BRL · Reais</option><option value="UNKNOWN">Moeda a confirmar</option>
     </select>
     <button type="button" onClick={()=>{setOnlyOverdue(v=>!v);setPage(1)}} className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${onlyOverdue?"border-orange-200 bg-orange-50 text-[#E45D00]":"border-slate-200 text-slate-600"}`}><Filter className="h-3.5 w-3.5"/>{onlyOverdue?"Só vencidos":"Todos"}</button></div></div>
    <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-[#F8F9FB] text-xs text-slate-500"><tr><th className="p-4">Aluno</th><th className="p-4">Curso / turma</th><th className="p-4">Vencimento</th><th className="p-4">Valor / moeda</th><th className="p-4">Status</th><th className="p-4">Ações</th></tr></thead>

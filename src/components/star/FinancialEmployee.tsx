@@ -15,7 +15,7 @@ export function FinancialEmployee({unitId,titleId,currency}:{unitId:string;title
  const [intent,setIntent]=React.useState<EmployeeIntent>("review");
  const [installments,setInstallments]=React.useState(1);
  const [discountPct,setDiscountPct]=React.useState(0);
- const [language,setLanguage]=React.useState<"pt"|"es">(currency==="ARS"?"es":"pt");
+ const [language,setLanguage]=React.useState<"pt"|"es">("pt");
  const [verified,setVerified]=React.useState(false);
  const [busy,setBusy]=React.useState(false);
  const [error,setError]=React.useState("");

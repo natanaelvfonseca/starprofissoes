@@ -186,8 +186,8 @@ function QualificationPanel({unitId,item,onSaved}:{unitId:string;item:Item;onSav
  <p className="text-xs text-slate-600">Contatos registrados: {q.attempts}{item.has_prior_contact?" · tentativa anterior registrada":""}</p>
  <p className="text-xs text-slate-600">{dailyLabels[item.dailyCategory]}</p>
  <details className="rounded-lg border bg-white p-2"><summary className="cursor-pointer text-xs font-bold">Idioma: {languageLabel(item.language)}</summary>
- <p className="mt-2 text-xs text-slate-500">Determinado pela coluna ARGENTINO ou pela preferência confirmada. Não depende da moeda.</p>
- <select aria-label="Idioma preferido" className="mt-2 w-full rounded border p-2 text-xs" value={lang} onChange={e=>{setLang(e.target.value as FinancialLanguage|"");setLangConfirmed(false);}}><option value="">Confirmar idioma</option><option value="pt">Português (Brasil)</option><option value="es">Español (Argentina)</option></select>
+ <p className="mt-2 text-xs text-slate-500">Português (Brasil) é o padrão da Star. Uma preferência confirmada pode ser registrada.</p>
+ <select aria-label="Idioma preferido" className="mt-2 w-full rounded border p-2 text-xs" value={lang} onChange={e=>{setLang(e.target.value as FinancialLanguage|"");setLangConfirmed(false);}}><option value="">Confirmar idioma</option><option value="pt">Português (Brasil)</option><option value="es">Espanhol</option></select>
  <label className="mt-2 flex gap-2 text-xs"><input type="checkbox" checked={langConfirmed} onChange={e=>setLangConfirmed(e.target.checked)}/> Preferência confirmada pelo responsável.</label>
  <button type="button" disabled={!lang||!langConfirmed||langSaving} onClick={()=>void saveLanguage()} className="mt-2 rounded border px-3 py-2 text-xs font-bold disabled:opacity-50">Salvar idioma</button></details>
  {item.dailyCategory==="new"&&item.language&&<details className="rounded-lg border bg-white p-2"><summary className="cursor-pointer text-xs font-bold">Rascunho de primeiro contato</summary>
