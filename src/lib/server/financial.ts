@@ -178,14 +178,15 @@ export async function listFinancialSyncRuns(unitId: string) {
   await ensureFinancialSchema();
   const result = await queryDb(
     `select id,status,started_at::text,finished_at::text,classes_processed,students_processed,
-      installments_found,lookup_not_found,errors_count,error_summary,created_at::text
+      installments_found,lookup_not_found,errors_count,error_summary,created_at::text,
+      case when jsonb_typeof(checkpoint->'classes')='array' then jsonb_array_length(checkpoint->'classes') else null end as classes_total
      from app_financial_sync_runs where unit_id=$1 order by created_at desc limit 10`,
     [unitId],
   );
   return result.rows;
 }
 
-async function acquireSyncRun() {
+async function acquireSyncRun(unitId?: string) {
   return withTransaction(async (client) => {
     const result = await client.query<{
       id: string;
@@ -194,9 +195,9 @@ async function acquireSyncRun() {
       checkpoint: SyncCheckpoint;
     }>(
       `select id,unit_id,status,checkpoint from app_financial_sync_runs
-       where provider=$1 and (status='queued' or (status='running' and coalesce((checkpoint->>'leaseUntil')::timestamptz,now()-interval '1 second') < now()))
+       where provider=$1 and ($2::uuid is null or unit_id=$2) and (status='queued' or (status='running' and coalesce((checkpoint->>'leaseUntil')::timestamptz,now()-interval '1 second') < now()))
        order by created_at asc for update skip locked limit 1`,
-      [PROVIDER],
+      [PROVIDER, unitId ?? null],
     );
     const run = result.rows[0];
     if (!run) return null;
@@ -379,9 +380,9 @@ async function mapLimited<T, R>(items: Array<T>, limit: number, mapper: (item: T
   return output;
 }
 
-export async function processNextFinancialSyncBatch() {
+export async function processNextFinancialSyncBatch(unitId?: string) {
   await ensureFinancialSchema();
-  const run = await acquireSyncRun();
+  const run = await acquireSyncRun(unitId);
   if (!run) return { processed: false };
   const integration = await integrationForUnit(run.unit_id);
   if (!integration?.active) {
@@ -391,6 +392,10 @@ export async function processNextFinancialSyncBatch() {
     );
     return { processed: true, completed: true, status: "failed" };
   }
+  const heartbeat = setInterval(() => {
+    void queryDb("update app_financial_sync_runs set checkpoint=jsonb_set(checkpoint, '{leaseUntil}',to_jsonb($2::text)) where id=$1 and status='running' and checkpoint->>'leaseUntil' is not null", [run.id,new Date(Date.now()+15*60_000).toISOString()]).catch(()=>console.error("[caez-sync] lease renewal failed"));
+  },60_000);
+  heartbeat.unref?.();
   try {
     const client = createCaezClient(
       integration.base_url,
@@ -430,6 +435,7 @@ export async function processNextFinancialSyncBatch() {
       }),
       { installments: 0, notFound: 0, errors: 0 },
     );
+    clearInterval(heartbeat);
     const nextCheckpoint = { ...checkpoint, classIndex: classIndex + 1, leaseUntil: null };
     await queryDb(
       `update app_financial_sync_runs set checkpoint=$2::jsonb,classes_processed=classes_processed+1,
@@ -467,6 +473,8 @@ export async function processNextFinancialSyncBatch() {
       [run.unit_id, message, PROVIDER],
     );
     return { processed: true, completed: true, status: "failed" };
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 

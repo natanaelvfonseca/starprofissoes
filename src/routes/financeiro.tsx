@@ -123,6 +123,8 @@ type SyncRun = {
   students_processed: number;
   installments_found: number;
   errors_count: number;
+  classes_total?: number | null;
+  error_summary?: string | null;
 };
 type FinanceSearch = {
   start_date?: string;
@@ -1019,11 +1021,8 @@ export function IntegrationSettings({ unitId, onSync }: { unitId: string; onSync
   const [future, setFuture] = React.useState(365);
   const [active, setActive] = React.useState(true);
   const [busy, setBusy] = React.useState("");
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async (refreshForm = true) => {
     if (!unitId) return;
-    setState(EMPTY_INTEGRATION_STATE);
-    setRuns([]);
-    setToken("");
     const q = `unit_id=${encodeURIComponent(unitId)}`;
     const [i, r] = await Promise.all([
       readJson<IntegrationResponse>(
@@ -1035,9 +1034,11 @@ export function IntegrationSettings({ unitId, onSync }: { unitId: string; onSync
     ]);
     const next = i.integration ?? EMPTY_INTEGRATION_STATE;
     setState(next);
-    setPast(next.syncPastDays);
-    setFuture(next.syncFutureDays);
-    setActive(next.configured ? next.active : true);
+    if (refreshForm) {
+      setPast(next.syncPastDays);
+      setFuture(next.syncFutureDays);
+      setActive(next.configured ? next.active : true);
+    }
     setRuns(normalizeFinancialRows(r.runs));
   }, [unitId]);
   React.useEffect(() => {
@@ -1049,7 +1050,7 @@ export function IntegrationSettings({ unitId, onSync }: { unitId: string; onSync
   React.useEffect(() => {
     if (!hasActiveRun) return;
     const timer = window.setInterval(() => {
-      void load().catch((e) =>
+      void load(false).catch((e) =>
         toast.error(e instanceof Error ? e.message : "Falha ao atualizar sincronização."),
       );
       void onSync();
@@ -1098,7 +1099,7 @@ export function IntegrationSettings({ unitId, onSync }: { unitId: string; onSync
         );
         if (!result.run) throw new Error("Não foi possível identificar a sincronização iniciada.");
         setRuns((current) => [result.run!, ...current.filter((run) => run.id !== result.run!.id)]);
-        toast.success("Sincronização iniciada.");
+        toast.success("Processamento solicitado. Acompanhe o progresso nesta tela.");
         await onSync();
       }
       await load();
@@ -1178,9 +1179,10 @@ export function IntegrationSettings({ unitId, onSync }: { unitId: string; onSync
             <Button
               variant="outline"
               onClick={() => void action("sync")}
-              disabled={!!busy || !state.configured}
+              disabled={!!busy || !state.configured || !state.active}
             >
-              Sincronizar agora
+              {busy === "sync" ? <Loader2 className="animate-spin" /> : null}
+              {hasActiveRun ? "Retomar sincronização" : "Sincronizar agora"}
             </Button>
           </div>
         </CardContent>
@@ -1203,16 +1205,18 @@ export function IntegrationSettings({ unitId, onSync }: { unitId: string; onSync
           ) : null}
           <div>
             <h3 className="mb-2 text-sm font-semibold">Execuções recentes</h3>
+            {hasActiveRun ? <p className="mb-2 text-xs text-muted-foreground">O servidor processa as turmas em lotes. Você pode sair desta tela. Se o servidor reiniciar, use Retomar sincronização.</p> : null}
             {runs.length ? (
               <div className="divide-y rounded-xl border">
                 {runs.map((run) => (
                   <div key={run.id} className="flex items-center justify-between gap-3 p-3 text-sm">
                     <div>
-                      <Badge variant="outline">{run.status}</Badge>
+                      <Badge variant="outline">{({queued:"Na fila",running:"Processando",completed:"Concluída",partial:"Parcial",failed:"Falhou"} as Record<string,string>)[run.status] ?? run.status}</Badge>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {run.classes_processed} turmas · {run.students_processed} alunos ·{" "}
-                        {run.installments_found} parcelas
+                        {run.classes_processed}{run.classes_total != null ? `/${run.classes_total}` : ""} turmas · {run.students_processed ?? 0} registros de alunos ·{" "}
+                        {run.installments_found ?? 0} parcelas · {run.errors_count ?? 0} erros
                       </p>
+                      {run.error_summary ? <p className="mt-1 text-xs text-red-700">{run.error_summary}</p> : null}
                     </div>
                     <span className="text-xs text-muted-foreground">
                       {formatFinancialDate(run.created_at)}
