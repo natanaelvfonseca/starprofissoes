@@ -557,7 +557,7 @@ export async function getFinancialDashboard(unitId: string, params = new URLSear
         count(*)::int count,count(distinct student_id)::int students,sum(total_amount)::float amount
       from open_rows where signed_days<=0 group by 1
     ), calendar as (
-      select due_date::text day,count(*)::int count,count(distinct student_id)::int students,sum(total_amount)::float amount
+      select due_date::text as "day",count(*)::int count,count(distinct student_id)::int students,sum(total_amount)::float amount
       from open_rows where signed_days between -30 and 0 group by due_date order by due_date
     ), months as (
       select to_char(due_date,'YYYY-MM') month_key,
@@ -617,7 +617,7 @@ export async function getFinancialDashboard(unitId: string, params = new URLSear
       (select count(*)::int from app_financial_enrollments where unit_id=$1 and financial_lookup_status='NOT_FOUND') not_found_financial_count,
       coalesce((select jsonb_agg(aging) from aging),'[]'::jsonb) aging,
       coalesce((select jsonb_agg(prevention) from prevention),'[]'::jsonb) prevention,
-      coalesce((select jsonb_agg(calendar order by day) from calendar),'[]'::jsonb) calendar,
+      coalesce((select jsonb_agg(calendar order by "day") from calendar),'[]'::jsonb) calendar,
       coalesce((select jsonb_agg(months order by month_key) from months),'[]'::jsonb) months,
       coalesce((select jsonb_agg(classes order by total desc) from classes),'[]'::jsonb) classes,
       coalesce((select jsonb_agg(upcoming_students order by due_date,amount desc) from upcoming_students),'[]'::jsonb) upcoming_students
