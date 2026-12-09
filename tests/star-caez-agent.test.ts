@@ -14,7 +14,8 @@ test("interrupção e encaminhamento não dependem do modelo",()=>{
  assert.equal(caezStopOrReview("quero parcelar"),null);
 });
 test("abordagem não revela dívida e reconhece consulta de saldo",()=>{
- assert.doesNotMatch(CAEZ_FIRST_MESSAGE,/dívida|vencid|atraso|R\$/i);
+ assert.doesNotMatch(CAEZ_FIRST_MESSAGE,/dívida|vencid|atraso|R\$|posso conversar|autoriza/i);
+ assert.match(CAEZ_FIRST_MESSAGE,/não receber mensagens/);
  assert.ok(asksBalance("Qual é o valor total?"));
  assert.ok(asksBalance("Quanto devo?"));
  assert.equal(asksBalance("Bom dia"),false);

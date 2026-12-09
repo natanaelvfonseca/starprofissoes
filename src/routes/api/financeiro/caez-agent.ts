@@ -22,7 +22,8 @@ export const Route=createFileRoute("/api/financeiro/caez-agent")({server:{handle
   let b:Record<string,unknown>;try{b=await readLimitedJson(request,4096) as Record<string,unknown>;}catch{return error("Dados inválidos.",400);}
   const unit=financialUnitFromBody(s,b);
   if(!b||typeof b!=="object")return error("Dados inválidos.",400);
-  if(!unit||typeof b.student_id!=="string"||!isUuid(b.student_id)||b.confirmed!==true)return error("Confirme aluno, unidade e operação.",400);
+  if(!unit||typeof b.student_id!=="string"||!isUuid(b.student_id))return error("Unidade ou aluno inválido.",400);
+  if(b.action==="verify"&&b.confirmed!==true)return error("Confirme a identidade do responsável.",400);
   try{
    if(b.action==="start"&&typeof b.phone==="string")return Response.json(await startCaezAgent(unit.id,b.student_id,s.user.id,b.phone),{headers});
    if(b.action==="stop"||b.action==="verify")return Response.json(await changeCaezAgent(unit.id,b.student_id,s.user.id,b.action),{headers});

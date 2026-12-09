@@ -1,5 +1,5 @@
 import { classifyReply } from "./star-inbound.ts";
-export const CAEZ_FIRST_MESSAGE="Olá! Sou a assistente virtual da Star Profissões. Posso conversar com você sobre um assunto administrativo da escola? Se preferir não receber mensagens por aqui, é só me avisar.";
+export const CAEZ_FIRST_MESSAGE="Olá! Sou a assistente virtual da Star Profissões. Estou entrando em contato sobre um assunto administrativo da escola. Tudo bem? Se preferir não receber mensagens por aqui, é só me avisar.";
 export function brazilFinancialPhone(value:unknown):string|null {
  if(typeof value!=="string"||!/^\+?[0-9 ().-]+$/.test(value.trim()))return null;
  const digits=value.replace(/\D/g,"");
