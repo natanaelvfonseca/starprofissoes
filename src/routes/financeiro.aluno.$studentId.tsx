@@ -1,3 +1,4 @@
+import {CaezFinancialAgent} from "@/components/star/CaezFinancialAgent";
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import {
@@ -218,6 +219,7 @@ function StudentFinancialProfile() {
           </CardContent>
         </Card>
       </section>
+      <CaezFinancialAgent key={unitId+":"+studentId} unitId={unitId} studentId={studentId}/>
       <Card>
         <CardHeader>
           <CardTitle>Parcelas</CardTitle>

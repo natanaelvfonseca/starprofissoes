@@ -57,6 +57,7 @@ import { Route as ApiCrmTransferRouteImport } from './routes/api/crm/transfer'
 import { Route as ApiCronFinanceiroCaezSyncRouteImport } from './routes/api/cron.financeiro-caez-sync'
 import { Route as ApiCronTeamManagementRouteImport } from './routes/api/cron.team-management'
 import { Route as ApiCronWhatsappAnalysisRouteImport } from './routes/api/cron.whatsapp-analysis'
+import { Route as ApiFinanceiroCaezAgentRouteImport } from './routes/api/financeiro/caez-agent'
 import { Route as ApiFinanceiroCollectionActionsRouteImport } from './routes/api/financeiro/collection-actions'
 import { Route as ApiFinanceiroDashboardRouteImport } from './routes/api/financeiro/dashboard'
 import { Route as ApiFinanceiroIntegrationRouteImport } from './routes/api/financeiro/integration'
@@ -343,6 +344,11 @@ const ApiCronTeamManagementRoute = ApiCronTeamManagementRouteImport.update({
 const ApiCronWhatsappAnalysisRoute = ApiCronWhatsappAnalysisRouteImport.update({
   id: '/api/cron/whatsapp-analysis',
   path: '/api/cron/whatsapp-analysis',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFinanceiroCaezAgentRoute = ApiFinanceiroCaezAgentRouteImport.update({
+  id: '/api/financeiro/caez-agent',
+  path: '/api/financeiro/caez-agent',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiFinanceiroCollectionActionsRoute =
@@ -641,6 +647,7 @@ export interface FileRoutesByFullPath {
   '/api/cron/financeiro-caez-sync': typeof ApiCronFinanceiroCaezSyncRoute
   '/api/cron/team-management': typeof ApiCronTeamManagementRoute
   '/api/cron/whatsapp-analysis': typeof ApiCronWhatsappAnalysisRoute
+  '/api/financeiro/caez-agent': typeof ApiFinanceiroCaezAgentRoute
   '/api/financeiro/collection-actions': typeof ApiFinanceiroCollectionActionsRoute
   '/api/financeiro/dashboard': typeof ApiFinanceiroDashboardRoute
   '/api/financeiro/integration': typeof ApiFinanceiroIntegrationRoute
@@ -737,6 +744,7 @@ export interface FileRoutesByTo {
   '/api/cron/financeiro-caez-sync': typeof ApiCronFinanceiroCaezSyncRoute
   '/api/cron/team-management': typeof ApiCronTeamManagementRoute
   '/api/cron/whatsapp-analysis': typeof ApiCronWhatsappAnalysisRoute
+  '/api/financeiro/caez-agent': typeof ApiFinanceiroCaezAgentRoute
   '/api/financeiro/collection-actions': typeof ApiFinanceiroCollectionActionsRoute
   '/api/financeiro/dashboard': typeof ApiFinanceiroDashboardRoute
   '/api/financeiro/integration': typeof ApiFinanceiroIntegrationRoute
@@ -834,6 +842,7 @@ export interface FileRoutesById {
   '/api/cron/financeiro-caez-sync': typeof ApiCronFinanceiroCaezSyncRoute
   '/api/cron/team-management': typeof ApiCronTeamManagementRoute
   '/api/cron/whatsapp-analysis': typeof ApiCronWhatsappAnalysisRoute
+  '/api/financeiro/caez-agent': typeof ApiFinanceiroCaezAgentRoute
   '/api/financeiro/collection-actions': typeof ApiFinanceiroCollectionActionsRoute
   '/api/financeiro/dashboard': typeof ApiFinanceiroDashboardRoute
   '/api/financeiro/integration': typeof ApiFinanceiroIntegrationRoute
@@ -932,6 +941,7 @@ export interface FileRouteTypes {
     | '/api/cron/financeiro-caez-sync'
     | '/api/cron/team-management'
     | '/api/cron/whatsapp-analysis'
+    | '/api/financeiro/caez-agent'
     | '/api/financeiro/collection-actions'
     | '/api/financeiro/dashboard'
     | '/api/financeiro/integration'
@@ -1028,6 +1038,7 @@ export interface FileRouteTypes {
     | '/api/cron/financeiro-caez-sync'
     | '/api/cron/team-management'
     | '/api/cron/whatsapp-analysis'
+    | '/api/financeiro/caez-agent'
     | '/api/financeiro/collection-actions'
     | '/api/financeiro/dashboard'
     | '/api/financeiro/integration'
@@ -1124,6 +1135,7 @@ export interface FileRouteTypes {
     | '/api/cron/financeiro-caez-sync'
     | '/api/cron/team-management'
     | '/api/cron/whatsapp-analysis'
+    | '/api/financeiro/caez-agent'
     | '/api/financeiro/collection-actions'
     | '/api/financeiro/dashboard'
     | '/api/financeiro/integration'
@@ -1218,6 +1230,7 @@ export interface RootRouteChildren {
   ApiCronFinanceiroCaezSyncRoute: typeof ApiCronFinanceiroCaezSyncRoute
   ApiCronTeamManagementRoute: typeof ApiCronTeamManagementRoute
   ApiCronWhatsappAnalysisRoute: typeof ApiCronWhatsappAnalysisRoute
+  ApiFinanceiroCaezAgentRoute: typeof ApiFinanceiroCaezAgentRoute
   ApiFinanceiroCollectionActionsRoute: typeof ApiFinanceiroCollectionActionsRoute
   ApiFinanceiroDashboardRoute: typeof ApiFinanceiroDashboardRoute
   ApiFinanceiroIntegrationRoute: typeof ApiFinanceiroIntegrationRoute
@@ -1588,6 +1601,13 @@ declare module '@tanstack/react-router' {
       path: '/api/cron/whatsapp-analysis'
       fullPath: '/api/cron/whatsapp-analysis'
       preLoaderRoute: typeof ApiCronWhatsappAnalysisRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/financeiro/caez-agent': {
+      id: '/api/financeiro/caez-agent'
+      path: '/api/financeiro/caez-agent'
+      fullPath: '/api/financeiro/caez-agent'
+      preLoaderRoute: typeof ApiFinanceiroCaezAgentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/financeiro/collection-actions': {
@@ -2109,6 +2129,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCronFinanceiroCaezSyncRoute: ApiCronFinanceiroCaezSyncRoute,
   ApiCronTeamManagementRoute: ApiCronTeamManagementRoute,
   ApiCronWhatsappAnalysisRoute: ApiCronWhatsappAnalysisRoute,
+  ApiFinanceiroCaezAgentRoute: ApiFinanceiroCaezAgentRoute,
   ApiFinanceiroCollectionActionsRoute: ApiFinanceiroCollectionActionsRoute,
   ApiFinanceiroDashboardRoute: ApiFinanceiroDashboardRoute,
   ApiFinanceiroIntegrationRoute: ApiFinanceiroIntegrationRoute,

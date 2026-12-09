@@ -1,3 +1,4 @@
+import {caezAgentInboxStatus,caezAgentInboxContext} from "@/lib/server/star-caez-agent";
 import {inboxControlStatus,setInboxControl,manualInboxReply} from "@/lib/server/star-inbox-control";
 import {pilotReplyStatus} from "@/lib/server/star-pilot-response";
 import {createFileRoute} from "@tanstack/react-router";
@@ -22,9 +23,9 @@ export const Route=createFileRoute("/api/star/received-inbox")({server:{handlers
   return image?new Response(new Uint8Array(image.avatar),{headers:{"Content-Type":image.avatar_type,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}}):new Response(null,{status:404,headers});
  }
  if(params.get("control")==="1"&&chat){if(!canManageWhatsappConnection(s.user.role))return err("Acesso negado.",403);return Response.json(await inboxControlStatus(unit.id,chat,s.user.id),{headers});}
- if(params.get("pilotReply")==="1"&&chat)return Response.json(await pilotReplyStatus(unit.id,chat),{headers});
+ if(params.get("pilotReply")==="1"&&chat)return Response.json((await caezAgentInboxStatus(unit.id,chat))??await pilotReplyStatus(unit.id,chat),{headers});
  if(params.get("negotiation")==="1"&&chat){const result=await inboxNegotiationGuidance(unit.id,chat);return result?Response.json(result,{headers}):err("Conversa não encontrada.",404);}
- if(params.get("context")==="1"&&chat)return Response.json(await inboxFinancialContext(unit.id,chat),{headers});
+ if(params.get("context")==="1"&&chat)return Response.json((await caezAgentInboxContext(unit.id,chat))??await inboxFinancialContext(unit.id,chat),{headers});
  if(params.get("profile")==="1"&&chat){await refreshInboxContact(unit.id,chat);return Response.json({ok:true},{headers});}
  return Response.json({...await listReceivedInbox(unit.id,chat),canConfigure:canManageWhatsappConnection(s.user.role)},{headers});
  }
