@@ -81,7 +81,11 @@ async function request<T>(baseUrl: string, token: string, path: string, query?: 
       const retryable = response.status === 429 || response.status >= 500;
       if (!response.ok) {
         if (retryable && attempt < MAX_ATTEMPTS) {
-          await wait(400 * 2 ** (attempt - 1));
+          const raw = response.headers.get("retry-after");
+          const seconds = raw !== null ? Number(raw) : NaN;
+          const retryMs = Number.isFinite(seconds) ? seconds * 1000 : raw ? Date.parse(raw) - Date.now() : NaN;
+          const fallback = response.status === 429 ? 3000 * attempt : 400 * 2 ** (attempt - 1);
+          await wait(Math.min(30_000, Math.max(fallback, Number.isFinite(retryMs) ? retryMs : 0)));
           continue;
         }
         throw new Error(`CAEZ respondeu HTTP ${response.status}.`);

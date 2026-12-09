@@ -409,24 +409,40 @@ export async function processNextFinancialSyncBatch(unitId?: string) {
     const classes = checkpoint.classes ?? [];
     const classIndex = checkpoint.classIndex ?? 0;
     if (classIndex >= classes.length) return finishSyncRun(run.id, run.unit_id);
-    const currentClass = classes[classIndex];
-    const classId = String(currentClass?.codigo_turma ?? "");
-    if (!classId) throw new Error("Turma CAEZ sem código.");
-    const students = await client.getStudentsByClass(classId);
+    // Fetch three class rosters in parallel, then use a shared six-student
+    // limit for the whole batch (not six per class).
+    const batch = classes.slice(classIndex, classIndex + 3);
+    const rosters = await Promise.all(batch.map(async (currentClass) => {
+      const classId = String(currentClass?.codigo_turma ?? "");
+      if (!classId) throw new Error("Turma CAEZ sem código.");
+      const students = await client.getStudentsByClass(classId);
+      return students.data.map(student => ({ ...currentClass, ...student }));
+    }));
+    const students = rosters.flat();
     const past = new Date();
     past.setDate(past.getDate() - integration.sync_past_days);
     const future = new Date();
     future.setDate(future.getDate() + integration.sync_future_days);
-    const results = await mapLimited(students.data, 3, (student) =>
-      processStudent(
-        run.unit_id,
-        run.id,
-        integration,
-        { ...currentClass, ...student },
-        formatCaezDate(past),
-        formatCaezDate(future),
-      ),
-    );
+    // Students with the same document may appear in multiple classes. Keep
+    // these lookups sequential to avoid concurrent updates to the same titles.
+    const groups = new Map<string, CaezStudent[]>();
+    for (const [index, student] of students.entries()) {
+      const key = documentDigits(student.cpf_aluno) || String(student.codigo_aluno ?? index);
+      const group = groups.get(key) ?? [];
+      group.push(student);
+      groups.set(key, group);
+    }
+    const groupedResults = await mapLimited([...groups.values()], 6, async (group) => {
+      const results = [];
+      for (const student of group) {
+        results.push(await processStudent(
+          run.unit_id, run.id, integration, student,
+          formatCaezDate(past), formatCaezDate(future),
+        ));
+      }
+      return results;
+    });
+    const results = groupedResults.flat();
     const counters = results.reduce(
       (sum, item) => ({
         installments: sum.installments + item.installments,
@@ -436,30 +452,32 @@ export async function processNextFinancialSyncBatch(unitId?: string) {
       { installments: 0, notFound: 0, errors: 0 },
     );
     clearInterval(heartbeat);
-    const nextCheckpoint = { ...checkpoint, classIndex: classIndex + 1, leaseUntil: null };
+    const nextIndex = classIndex + batch.length;
+    const nextCheckpoint = { ...checkpoint, classIndex: nextIndex, leaseUntil: null };
     await queryDb(
-      `update app_financial_sync_runs set checkpoint=$2::jsonb,classes_processed=classes_processed+1,
+      `update app_financial_sync_runs set checkpoint=$2::jsonb,classes_processed=classes_processed+$7,
        students_processed=students_processed+$3,installments_found=installments_found+$4,
        lookup_not_found=lookup_not_found+$5,errors_count=errors_count+$6 where id=$1`,
       [
         run.id,
         JSON.stringify(nextCheckpoint),
-        students.data.length,
+        students.length,
         counters.installments,
         counters.notFound,
         counters.errors,
+        batch.length,
       ],
     );
     await queryDb(
       `update app_financial_integrations set last_sync_at=now(),updated_at=now() where unit_id=$1 and provider=$2`,
       [run.unit_id, PROVIDER],
     );
-    if (classIndex + 1 >= classes.length) return finishSyncRun(run.id, run.unit_id);
+    if (nextIndex >= classes.length) return finishSyncRun(run.id, run.unit_id);
     return {
       processed: true,
       completed: false,
       runId: run.id,
-      classIndex: classIndex + 1,
+      classIndex: nextIndex,
       classesCount: classes.length,
     };
   } catch (error) {

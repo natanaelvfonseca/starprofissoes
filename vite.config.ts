@@ -6,12 +6,14 @@
 // You can pass additional config via defineConfig({ vite: { ... } }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { nitro as nitroPlugin } from "nitro/vite";
+import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   nitro: false,
   plugins: [
     nitroPlugin({
       preset: "node-server",
+      plugins: [fileURLToPath(new URL("./src/lib/server/financial-sync-startup.ts", import.meta.url))],
     }),
   ],
 });
