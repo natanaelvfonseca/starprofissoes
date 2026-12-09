@@ -1,3 +1,4 @@
+import { CollectionDashboard } from "@/components/star/CollectionDashboard";
 import * as React from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -34,7 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { canManageFinancialIntegration } from "@/lib/auth-types";
+import { canManageFinancialIntegration, canViewFinancial } from "@/lib/auth-types";
 import { useAuth } from "@/lib/auth";
 import { formatFinancialDate } from "@/lib/financial-date";
 import {
@@ -44,7 +45,7 @@ import {
 } from "@/lib/financial-unit-state";
 import { cn } from "@/lib/utils";
 
-type FinancialPage = "dashboard" | "central" | "students" | "settings";
+type FinancialPage = "dashboard" | "central" | "students";
 type DashboardData = {
   total_students: number;
   total_enrollments: number;
@@ -140,7 +141,6 @@ const tabs = [
   { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
   { id: "central" as const, label: "Central de Cobrança", icon: ListChecks },
   { id: "students" as const, label: "Alunos", icon: Users },
-  { id: "settings" as const, label: "Configurações", icon: Settings },
 ];
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const EMPTY_COLLECTIONS: Array<CollectionRow> = [];
@@ -272,11 +272,12 @@ function FinancialPageRoute() {
   );
   const visibleConfigured = scopedFinancialValue(unitId, loadedUnitId, integrationConfigured, null);
   const canConfigure = session ? canManageFinancialIntegration(session.user.role) : false;
+  if (!session || !canViewFinancial(session.user.role)) return <p>Acesso restrito à equipe financeira autorizada.</p>;
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Star Financeiro"
-        title="Gestão financeira"
+        title="Dashboard financeiro"
         description={`Cobranças e recebíveis · Unidade: ${session?.activeUnit?.name ?? "não selecionada"}`}
         actions={
           <Button variant="outline" onClick={() => void load()} disabled={loading}>
@@ -284,6 +285,9 @@ function FinancialPageRoute() {
           </Button>
         }
       />
+      {page === "dashboard" && session && unitId && canViewFinancial(session.user.role) ? <CollectionDashboard key={unitId} unitId={unitId} /> : null}
+      <h2 className="text-lg font-bold">Financeiro CAEZ</h2>
+      <p className="text-xs text-muted-foreground">Os valores do CAEZ e da carteira de planilhas são exibidos separadamente para evitar dupla contagem.</p>
       <FinancialFilterBar
         value={search}
         options={visibleOptions}
@@ -301,13 +305,12 @@ function FinancialPageRoute() {
       {visibleConfigured === false ? (
         <FinancialNotConfigured
           canConfigure={canConfigure}
-          onConfigure={() => setPage("settings")}
+          onConfigure={() => void navigate({ to: "/financeiro-conexoes" })}
         />
       ) : null}
       <div className="overflow-x-auto rounded-xl border bg-card p-1.5 shadow-card">
         <div className="flex min-w-max gap-1">
           {tabs
-            .filter((tab) => canConfigure || tab.id !== "settings")
             .map((tab) => {
               const Icon = tab.icon;
               return (
@@ -345,9 +348,6 @@ function FinancialPageRoute() {
       ) : null}
       {page === "students" ? (
         <Students key={unitId} unitId={unitId} filterQuery={filterQuery} />
-      ) : null}
-      {page === "settings" ? (
-        <IntegrationSettings key={unitId} unitId={unitId} onSync={load} />
       ) : null}
     </div>
   );
@@ -1011,7 +1011,7 @@ function Students({ unitId, filterQuery }: { unitId: string; filterQuery: string
     </div>
   );
 }
-function IntegrationSettings({ unitId, onSync }: { unitId: string; onSync: () => Promise<void> }) {
+export function IntegrationSettings({ unitId, onSync }: { unitId: string; onSync: () => Promise<void> }) {
   const [state, setState] = React.useState<IntegrationState>(() => EMPTY_INTEGRATION_STATE);
   const [runs, setRuns] = React.useState<Array<SyncRun>>([]);
   const [token, setToken] = React.useState("");

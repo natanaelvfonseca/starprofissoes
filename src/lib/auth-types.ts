@@ -102,6 +102,14 @@ export function canViewFinancial(role: UserRole) {
   return role === "DEV" || role === "CEO";
 }
 
+export function canManageWhatsappConnection(role: UserRole) {
+  return canViewFinancial(role);
+}
+
+export function canImportCollections(role: UserRole) {
+  return canViewFinancial(role);
+}
+
 export function canManageFinancialIntegration(role: UserRole) {
   return role === "DEV" || role === "CEO";
 }

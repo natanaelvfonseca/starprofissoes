@@ -60,7 +60,7 @@ function formatNotificationDate(value: string) {
 export function Topbar() {
   const { session } = useAuth();
   const path = useRouterState({ select: (routerState) => routerState.location.pathname });
-  const isFinancial = path.startsWith("/financeiro");
+  const isFinancial = path === "/cobranca" || path.startsWith("/financeiro");
   const isStudent = path.startsWith("/aluno");
   const isCrm = !isFinancial && !isStudent;
   const canShowCrmFinancial = session ? canViewCrmFinancialSwitcher(session.user.role) : false;

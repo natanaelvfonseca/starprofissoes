@@ -12,9 +12,12 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AlunoRouteImport } from './routes/aluno'
 import { Route as BiRouteImport } from './routes/bi'
+import { Route as CobrancaRouteImport } from './routes/cobranca'
 import { Route as ConversasWhatsappRouteImport } from './routes/conversas-whatsapp'
 import { Route as CrmRouteImport } from './routes/crm'
 import { Route as FinanceiroRouteImport } from './routes/financeiro'
+import { Route as FinanceiroAtendimentoRouteImport } from './routes/financeiro-atendimento'
+import { Route as FinanceiroConexoesRouteImport } from './routes/financeiro-conexoes'
 import { Route as IaComercialRouteImport } from './routes/ia-comercial'
 import { Route as IntegracoesLeadsRouteImport } from './routes/integracoes-leads'
 import { Route as LoginRouteImport } from './routes/login'
@@ -71,6 +74,14 @@ import { Route as ApiIaComercialVisaoRouteImport } from './routes/api/ia-comerci
 import { Route as ApiIntegrationsEvolutionRouteImport } from './routes/api/integrations/evolution'
 import { Route as ApiMetaConnectUrlRouteImport } from './routes/api/meta/connect-url'
 import { Route as ApiMetaOauthCompleteRouteImport } from './routes/api/meta/oauth-complete'
+import { Route as ApiStarCollectionActionsRouteImport } from './routes/api/star/collection-actions'
+import { Route as ApiStarCollectionsRouteImport } from './routes/api/star/collections'
+import { Route as ApiStarFinancialEmployeeRouteImport } from './routes/api/star/financial-employee'
+import { Route as ApiStarFinancialWorkspaceRouteImport } from './routes/api/star/financial-workspace'
+import { Route as ApiStarReceivedInboxRouteImport } from './routes/api/star/received-inbox'
+import { Route as ApiStarSheetsRouteImport } from './routes/api/star/sheets'
+import { Route as ApiStarWhatsappConnectionRouteImport } from './routes/api/star/whatsapp-connection'
+import { Route as ApiStarWhatsappQrRouteImport } from './routes/api/star/whatsapp-qr'
 import { Route as ApiTeamContactRouteImport } from './routes/api/team/contact'
 import { Route as ApiTeamManagementRouteImport } from './routes/api/team/management'
 import { Route as ApiTeamNotificationsRouteImport } from './routes/api/team/notifications'
@@ -79,6 +90,7 @@ import { Route as ApiTrainingVideoRouteImport } from './routes/api/training.vide
 import { Route as ApiWebhooksEvolutionRouteImport } from './routes/api/webhooks/evolution'
 import { Route as ApiWebhooksKognaMetaLeadsRouteImport } from './routes/api/webhooks/kogna-meta-leads'
 import { Route as ApiWebhooksMetaLeadsRouteImport } from './routes/api/webhooks/meta-leads'
+import { Route as ApiWebhooksStarInboxRouteImport } from './routes/api/webhooks/star-inbox'
 import { Route as ApiWhatsappSupervisionAccessRouteImport } from './routes/api/whatsapp-supervision.access'
 import { Route as ApiWhatsappSupervisionNotificationsRouteImport } from './routes/api/whatsapp-supervision.notifications'
 import { Route as FinanceiroAlunoStudentIdRouteImport } from './routes/financeiro.aluno.$studentId'
@@ -107,6 +119,11 @@ const BiRoute = BiRouteImport.update({
   path: '/bi',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CobrancaRoute = CobrancaRouteImport.update({
+  id: '/cobranca',
+  path: '/cobranca',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConversasWhatsappRoute = ConversasWhatsappRouteImport.update({
   id: '/conversas-whatsapp',
   path: '/conversas-whatsapp',
@@ -120,6 +137,16 @@ const CrmRoute = CrmRouteImport.update({
 const FinanceiroRoute = FinanceiroRouteImport.update({
   id: '/financeiro',
   path: '/financeiro',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FinanceiroAtendimentoRoute = FinanceiroAtendimentoRouteImport.update({
+  id: '/financeiro-atendimento',
+  path: '/financeiro-atendimento',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FinanceiroConexoesRoute = FinanceiroConexoesRouteImport.update({
+  id: '/financeiro-conexoes',
+  path: '/financeiro-conexoes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IaComercialRoute = IaComercialRouteImport.update({
@@ -407,6 +434,50 @@ const ApiMetaOauthCompleteRoute = ApiMetaOauthCompleteRouteImport.update({
   path: '/api/meta/oauth-complete',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiStarCollectionActionsRoute =
+  ApiStarCollectionActionsRouteImport.update({
+    id: '/api/star/collection-actions',
+    path: '/api/star/collection-actions',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiStarCollectionsRoute = ApiStarCollectionsRouteImport.update({
+  id: '/api/star/collections',
+  path: '/api/star/collections',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStarFinancialEmployeeRoute =
+  ApiStarFinancialEmployeeRouteImport.update({
+    id: '/api/star/financial-employee',
+    path: '/api/star/financial-employee',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiStarFinancialWorkspaceRoute =
+  ApiStarFinancialWorkspaceRouteImport.update({
+    id: '/api/star/financial-workspace',
+    path: '/api/star/financial-workspace',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiStarReceivedInboxRoute = ApiStarReceivedInboxRouteImport.update({
+  id: '/api/star/received-inbox',
+  path: '/api/star/received-inbox',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStarSheetsRoute = ApiStarSheetsRouteImport.update({
+  id: '/api/star/sheets',
+  path: '/api/star/sheets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStarWhatsappConnectionRoute =
+  ApiStarWhatsappConnectionRouteImport.update({
+    id: '/api/star/whatsapp-connection',
+    path: '/api/star/whatsapp-connection',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiStarWhatsappQrRoute = ApiStarWhatsappQrRouteImport.update({
+  id: '/api/star/whatsapp-qr',
+  path: '/api/star/whatsapp-qr',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTeamContactRoute = ApiTeamContactRouteImport.update({
   id: '/api/team/contact',
   path: '/api/team/contact',
@@ -446,6 +517,11 @@ const ApiWebhooksKognaMetaLeadsRoute =
 const ApiWebhooksMetaLeadsRoute = ApiWebhooksMetaLeadsRouteImport.update({
   id: '/api/webhooks/meta-leads',
   path: '/api/webhooks/meta-leads',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWebhooksStarInboxRoute = ApiWebhooksStarInboxRouteImport.update({
+  id: '/api/webhooks/star-inbox',
+  path: '/api/webhooks/star-inbox',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiWhatsappSupervisionAccessRoute =
@@ -520,9 +596,12 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/aluno': typeof AlunoRoute
   '/bi': typeof BiRoute
+  '/cobranca': typeof CobrancaRoute
   '/conversas-whatsapp': typeof ConversasWhatsappRoute
   '/crm': typeof CrmRouteWithChildren
   '/financeiro': typeof FinanceiroRouteWithChildren
+  '/financeiro-atendimento': typeof FinanceiroAtendimentoRoute
+  '/financeiro-conexoes': typeof FinanceiroConexoesRoute
   '/ia-comercial': typeof IaComercialRoute
   '/integracoes-leads': typeof IntegracoesLeadsRoute
   '/login': typeof LoginRoute
@@ -579,6 +658,14 @@ export interface FileRoutesByFullPath {
   '/api/integrations/evolution': typeof ApiIntegrationsEvolutionRoute
   '/api/meta/connect-url': typeof ApiMetaConnectUrlRoute
   '/api/meta/oauth-complete': typeof ApiMetaOauthCompleteRoute
+  '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
+  '/api/star/collections': typeof ApiStarCollectionsRoute
+  '/api/star/financial-employee': typeof ApiStarFinancialEmployeeRoute
+  '/api/star/financial-workspace': typeof ApiStarFinancialWorkspaceRoute
+  '/api/star/received-inbox': typeof ApiStarReceivedInboxRoute
+  '/api/star/sheets': typeof ApiStarSheetsRoute
+  '/api/star/whatsapp-connection': typeof ApiStarWhatsappConnectionRoute
+  '/api/star/whatsapp-qr': typeof ApiStarWhatsappQrRoute
   '/api/team/contact': typeof ApiTeamContactRoute
   '/api/team/management': typeof ApiTeamManagementRoute
   '/api/team/notifications': typeof ApiTeamNotificationsRoute
@@ -587,6 +674,7 @@ export interface FileRoutesByFullPath {
   '/api/webhooks/evolution': typeof ApiWebhooksEvolutionRoute
   '/api/webhooks/kogna-meta-leads': typeof ApiWebhooksKognaMetaLeadsRoute
   '/api/webhooks/meta-leads': typeof ApiWebhooksMetaLeadsRoute
+  '/api/webhooks/star-inbox': typeof ApiWebhooksStarInboxRoute
   '/api/whatsapp-supervision/access': typeof ApiWhatsappSupervisionAccessRoute
   '/api/whatsapp-supervision/notifications': typeof ApiWhatsappSupervisionNotificationsRoute
   '/financeiro/aluno/$studentId': typeof FinanceiroAlunoStudentIdRoute
@@ -604,9 +692,12 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/aluno': typeof AlunoRoute
   '/bi': typeof BiRoute
+  '/cobranca': typeof CobrancaRoute
   '/conversas-whatsapp': typeof ConversasWhatsappRoute
   '/crm': typeof CrmRouteWithChildren
   '/financeiro': typeof FinanceiroRouteWithChildren
+  '/financeiro-atendimento': typeof FinanceiroAtendimentoRoute
+  '/financeiro-conexoes': typeof FinanceiroConexoesRoute
   '/ia-comercial': typeof IaComercialRoute
   '/integracoes-leads': typeof IntegracoesLeadsRoute
   '/login': typeof LoginRoute
@@ -663,6 +754,14 @@ export interface FileRoutesByTo {
   '/api/integrations/evolution': typeof ApiIntegrationsEvolutionRoute
   '/api/meta/connect-url': typeof ApiMetaConnectUrlRoute
   '/api/meta/oauth-complete': typeof ApiMetaOauthCompleteRoute
+  '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
+  '/api/star/collections': typeof ApiStarCollectionsRoute
+  '/api/star/financial-employee': typeof ApiStarFinancialEmployeeRoute
+  '/api/star/financial-workspace': typeof ApiStarFinancialWorkspaceRoute
+  '/api/star/received-inbox': typeof ApiStarReceivedInboxRoute
+  '/api/star/sheets': typeof ApiStarSheetsRoute
+  '/api/star/whatsapp-connection': typeof ApiStarWhatsappConnectionRoute
+  '/api/star/whatsapp-qr': typeof ApiStarWhatsappQrRoute
   '/api/team/contact': typeof ApiTeamContactRoute
   '/api/team/management': typeof ApiTeamManagementRoute
   '/api/team/notifications': typeof ApiTeamNotificationsRoute
@@ -671,6 +770,7 @@ export interface FileRoutesByTo {
   '/api/webhooks/evolution': typeof ApiWebhooksEvolutionRoute
   '/api/webhooks/kogna-meta-leads': typeof ApiWebhooksKognaMetaLeadsRoute
   '/api/webhooks/meta-leads': typeof ApiWebhooksMetaLeadsRoute
+  '/api/webhooks/star-inbox': typeof ApiWebhooksStarInboxRoute
   '/api/whatsapp-supervision/access': typeof ApiWhatsappSupervisionAccessRoute
   '/api/whatsapp-supervision/notifications': typeof ApiWhatsappSupervisionNotificationsRoute
   '/financeiro/aluno/$studentId': typeof FinanceiroAlunoStudentIdRoute
@@ -689,9 +789,12 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/aluno': typeof AlunoRoute
   '/bi': typeof BiRoute
+  '/cobranca': typeof CobrancaRoute
   '/conversas-whatsapp': typeof ConversasWhatsappRoute
   '/crm': typeof CrmRouteWithChildren
   '/financeiro': typeof FinanceiroRouteWithChildren
+  '/financeiro-atendimento': typeof FinanceiroAtendimentoRoute
+  '/financeiro-conexoes': typeof FinanceiroConexoesRoute
   '/ia-comercial': typeof IaComercialRoute
   '/integracoes-leads': typeof IntegracoesLeadsRoute
   '/login': typeof LoginRoute
@@ -748,6 +851,14 @@ export interface FileRoutesById {
   '/api/integrations/evolution': typeof ApiIntegrationsEvolutionRoute
   '/api/meta/connect-url': typeof ApiMetaConnectUrlRoute
   '/api/meta/oauth-complete': typeof ApiMetaOauthCompleteRoute
+  '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
+  '/api/star/collections': typeof ApiStarCollectionsRoute
+  '/api/star/financial-employee': typeof ApiStarFinancialEmployeeRoute
+  '/api/star/financial-workspace': typeof ApiStarFinancialWorkspaceRoute
+  '/api/star/received-inbox': typeof ApiStarReceivedInboxRoute
+  '/api/star/sheets': typeof ApiStarSheetsRoute
+  '/api/star/whatsapp-connection': typeof ApiStarWhatsappConnectionRoute
+  '/api/star/whatsapp-qr': typeof ApiStarWhatsappQrRoute
   '/api/team/contact': typeof ApiTeamContactRoute
   '/api/team/management': typeof ApiTeamManagementRoute
   '/api/team/notifications': typeof ApiTeamNotificationsRoute
@@ -756,6 +867,7 @@ export interface FileRoutesById {
   '/api/webhooks/evolution': typeof ApiWebhooksEvolutionRoute
   '/api/webhooks/kogna-meta-leads': typeof ApiWebhooksKognaMetaLeadsRoute
   '/api/webhooks/meta-leads': typeof ApiWebhooksMetaLeadsRoute
+  '/api/webhooks/star-inbox': typeof ApiWebhooksStarInboxRoute
   '/api/whatsapp-supervision/access': typeof ApiWhatsappSupervisionAccessRoute
   '/api/whatsapp-supervision/notifications': typeof ApiWhatsappSupervisionNotificationsRoute
   '/financeiro/aluno/$studentId': typeof FinanceiroAlunoStudentIdRoute
@@ -775,9 +887,12 @@ export interface FileRouteTypes {
     | '/'
     | '/aluno'
     | '/bi'
+    | '/cobranca'
     | '/conversas-whatsapp'
     | '/crm'
     | '/financeiro'
+    | '/financeiro-atendimento'
+    | '/financeiro-conexoes'
     | '/ia-comercial'
     | '/integracoes-leads'
     | '/login'
@@ -834,6 +949,14 @@ export interface FileRouteTypes {
     | '/api/integrations/evolution'
     | '/api/meta/connect-url'
     | '/api/meta/oauth-complete'
+    | '/api/star/collection-actions'
+    | '/api/star/collections'
+    | '/api/star/financial-employee'
+    | '/api/star/financial-workspace'
+    | '/api/star/received-inbox'
+    | '/api/star/sheets'
+    | '/api/star/whatsapp-connection'
+    | '/api/star/whatsapp-qr'
     | '/api/team/contact'
     | '/api/team/management'
     | '/api/team/notifications'
@@ -842,6 +965,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/evolution'
     | '/api/webhooks/kogna-meta-leads'
     | '/api/webhooks/meta-leads'
+    | '/api/webhooks/star-inbox'
     | '/api/whatsapp-supervision/access'
     | '/api/whatsapp-supervision/notifications'
     | '/financeiro/aluno/$studentId'
@@ -859,9 +983,12 @@ export interface FileRouteTypes {
     | '/'
     | '/aluno'
     | '/bi'
+    | '/cobranca'
     | '/conversas-whatsapp'
     | '/crm'
     | '/financeiro'
+    | '/financeiro-atendimento'
+    | '/financeiro-conexoes'
     | '/ia-comercial'
     | '/integracoes-leads'
     | '/login'
@@ -918,6 +1045,14 @@ export interface FileRouteTypes {
     | '/api/integrations/evolution'
     | '/api/meta/connect-url'
     | '/api/meta/oauth-complete'
+    | '/api/star/collection-actions'
+    | '/api/star/collections'
+    | '/api/star/financial-employee'
+    | '/api/star/financial-workspace'
+    | '/api/star/received-inbox'
+    | '/api/star/sheets'
+    | '/api/star/whatsapp-connection'
+    | '/api/star/whatsapp-qr'
     | '/api/team/contact'
     | '/api/team/management'
     | '/api/team/notifications'
@@ -926,6 +1061,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/evolution'
     | '/api/webhooks/kogna-meta-leads'
     | '/api/webhooks/meta-leads'
+    | '/api/webhooks/star-inbox'
     | '/api/whatsapp-supervision/access'
     | '/api/whatsapp-supervision/notifications'
     | '/financeiro/aluno/$studentId'
@@ -943,9 +1079,12 @@ export interface FileRouteTypes {
     | '/'
     | '/aluno'
     | '/bi'
+    | '/cobranca'
     | '/conversas-whatsapp'
     | '/crm'
     | '/financeiro'
+    | '/financeiro-atendimento'
+    | '/financeiro-conexoes'
     | '/ia-comercial'
     | '/integracoes-leads'
     | '/login'
@@ -1002,6 +1141,14 @@ export interface FileRouteTypes {
     | '/api/integrations/evolution'
     | '/api/meta/connect-url'
     | '/api/meta/oauth-complete'
+    | '/api/star/collection-actions'
+    | '/api/star/collections'
+    | '/api/star/financial-employee'
+    | '/api/star/financial-workspace'
+    | '/api/star/received-inbox'
+    | '/api/star/sheets'
+    | '/api/star/whatsapp-connection'
+    | '/api/star/whatsapp-qr'
     | '/api/team/contact'
     | '/api/team/management'
     | '/api/team/notifications'
@@ -1010,6 +1157,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/evolution'
     | '/api/webhooks/kogna-meta-leads'
     | '/api/webhooks/meta-leads'
+    | '/api/webhooks/star-inbox'
     | '/api/whatsapp-supervision/access'
     | '/api/whatsapp-supervision/notifications'
     | '/financeiro/aluno/$studentId'
@@ -1028,9 +1176,12 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AlunoRoute: typeof AlunoRoute
   BiRoute: typeof BiRoute
+  CobrancaRoute: typeof CobrancaRoute
   ConversasWhatsappRoute: typeof ConversasWhatsappRoute
   CrmRoute: typeof CrmRouteWithChildren
   FinanceiroRoute: typeof FinanceiroRouteWithChildren
+  FinanceiroAtendimentoRoute: typeof FinanceiroAtendimentoRoute
+  FinanceiroConexoesRoute: typeof FinanceiroConexoesRoute
   IaComercialRoute: typeof IaComercialRoute
   IntegracoesLeadsRoute: typeof IntegracoesLeadsRoute
   LoginRoute: typeof LoginRoute
@@ -1081,6 +1232,14 @@ export interface RootRouteChildren {
   ApiIntegrationsEvolutionRoute: typeof ApiIntegrationsEvolutionRoute
   ApiMetaConnectUrlRoute: typeof ApiMetaConnectUrlRoute
   ApiMetaOauthCompleteRoute: typeof ApiMetaOauthCompleteRoute
+  ApiStarCollectionActionsRoute: typeof ApiStarCollectionActionsRoute
+  ApiStarCollectionsRoute: typeof ApiStarCollectionsRoute
+  ApiStarFinancialEmployeeRoute: typeof ApiStarFinancialEmployeeRoute
+  ApiStarFinancialWorkspaceRoute: typeof ApiStarFinancialWorkspaceRoute
+  ApiStarReceivedInboxRoute: typeof ApiStarReceivedInboxRoute
+  ApiStarSheetsRoute: typeof ApiStarSheetsRoute
+  ApiStarWhatsappConnectionRoute: typeof ApiStarWhatsappConnectionRoute
+  ApiStarWhatsappQrRoute: typeof ApiStarWhatsappQrRoute
   ApiTeamContactRoute: typeof ApiTeamContactRoute
   ApiTeamManagementRoute: typeof ApiTeamManagementRoute
   ApiTeamNotificationsRoute: typeof ApiTeamNotificationsRoute
@@ -1088,6 +1247,7 @@ export interface RootRouteChildren {
   ApiWebhooksEvolutionRoute: typeof ApiWebhooksEvolutionRoute
   ApiWebhooksKognaMetaLeadsRoute: typeof ApiWebhooksKognaMetaLeadsRoute
   ApiWebhooksMetaLeadsRoute: typeof ApiWebhooksMetaLeadsRoute
+  ApiWebhooksStarInboxRoute: typeof ApiWebhooksStarInboxRoute
   ApiFinanceiroCollectionsTodayRoute: typeof ApiFinanceiroCollectionsTodayRoute
   ApiWebhooksMakeMetaLeadRoute: typeof ApiWebhooksMakeMetaLeadRoute
 }
@@ -1115,6 +1275,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cobranca': {
+      id: '/cobranca'
+      path: '/cobranca'
+      fullPath: '/cobranca'
+      preLoaderRoute: typeof CobrancaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/conversas-whatsapp': {
       id: '/conversas-whatsapp'
       path: '/conversas-whatsapp'
@@ -1134,6 +1301,20 @@ declare module '@tanstack/react-router' {
       path: '/financeiro'
       fullPath: '/financeiro'
       preLoaderRoute: typeof FinanceiroRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/financeiro-atendimento': {
+      id: '/financeiro-atendimento'
+      path: '/financeiro-atendimento'
+      fullPath: '/financeiro-atendimento'
+      preLoaderRoute: typeof FinanceiroAtendimentoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/financeiro-conexoes': {
+      id: '/financeiro-conexoes'
+      path: '/financeiro-conexoes'
+      fullPath: '/financeiro-conexoes'
+      preLoaderRoute: typeof FinanceiroConexoesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ia-comercial': {
@@ -1528,6 +1709,62 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMetaOauthCompleteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/star/collection-actions': {
+      id: '/api/star/collection-actions'
+      path: '/api/star/collection-actions'
+      fullPath: '/api/star/collection-actions'
+      preLoaderRoute: typeof ApiStarCollectionActionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/star/collections': {
+      id: '/api/star/collections'
+      path: '/api/star/collections'
+      fullPath: '/api/star/collections'
+      preLoaderRoute: typeof ApiStarCollectionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/star/financial-employee': {
+      id: '/api/star/financial-employee'
+      path: '/api/star/financial-employee'
+      fullPath: '/api/star/financial-employee'
+      preLoaderRoute: typeof ApiStarFinancialEmployeeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/star/financial-workspace': {
+      id: '/api/star/financial-workspace'
+      path: '/api/star/financial-workspace'
+      fullPath: '/api/star/financial-workspace'
+      preLoaderRoute: typeof ApiStarFinancialWorkspaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/star/received-inbox': {
+      id: '/api/star/received-inbox'
+      path: '/api/star/received-inbox'
+      fullPath: '/api/star/received-inbox'
+      preLoaderRoute: typeof ApiStarReceivedInboxRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/star/sheets': {
+      id: '/api/star/sheets'
+      path: '/api/star/sheets'
+      fullPath: '/api/star/sheets'
+      preLoaderRoute: typeof ApiStarSheetsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/star/whatsapp-connection': {
+      id: '/api/star/whatsapp-connection'
+      path: '/api/star/whatsapp-connection'
+      fullPath: '/api/star/whatsapp-connection'
+      preLoaderRoute: typeof ApiStarWhatsappConnectionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/star/whatsapp-qr': {
+      id: '/api/star/whatsapp-qr'
+      path: '/api/star/whatsapp-qr'
+      fullPath: '/api/star/whatsapp-qr'
+      preLoaderRoute: typeof ApiStarWhatsappQrRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/team/contact': {
       id: '/api/team/contact'
       path: '/api/team/contact'
@@ -1582,6 +1819,13 @@ declare module '@tanstack/react-router' {
       path: '/api/webhooks/meta-leads'
       fullPath: '/api/webhooks/meta-leads'
       preLoaderRoute: typeof ApiWebhooksMetaLeadsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/webhooks/star-inbox': {
+      id: '/api/webhooks/star-inbox'
+      path: '/api/webhooks/star-inbox'
+      fullPath: '/api/webhooks/star-inbox'
+      preLoaderRoute: typeof ApiWebhooksStarInboxRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/whatsapp-supervision/access': {
@@ -1823,9 +2067,12 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AlunoRoute: AlunoRoute,
   BiRoute: BiRoute,
+  CobrancaRoute: CobrancaRoute,
   ConversasWhatsappRoute: ConversasWhatsappRoute,
   CrmRoute: CrmRouteWithChildren,
   FinanceiroRoute: FinanceiroRouteWithChildren,
+  FinanceiroAtendimentoRoute: FinanceiroAtendimentoRoute,
+  FinanceiroConexoesRoute: FinanceiroConexoesRoute,
   IaComercialRoute: IaComercialRoute,
   IntegracoesLeadsRoute: IntegracoesLeadsRoute,
   LoginRoute: LoginRoute,
@@ -1876,6 +2123,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiIntegrationsEvolutionRoute: ApiIntegrationsEvolutionRoute,
   ApiMetaConnectUrlRoute: ApiMetaConnectUrlRoute,
   ApiMetaOauthCompleteRoute: ApiMetaOauthCompleteRoute,
+  ApiStarCollectionActionsRoute: ApiStarCollectionActionsRoute,
+  ApiStarCollectionsRoute: ApiStarCollectionsRoute,
+  ApiStarFinancialEmployeeRoute: ApiStarFinancialEmployeeRoute,
+  ApiStarFinancialWorkspaceRoute: ApiStarFinancialWorkspaceRoute,
+  ApiStarReceivedInboxRoute: ApiStarReceivedInboxRoute,
+  ApiStarSheetsRoute: ApiStarSheetsRoute,
+  ApiStarWhatsappConnectionRoute: ApiStarWhatsappConnectionRoute,
+  ApiStarWhatsappQrRoute: ApiStarWhatsappQrRoute,
   ApiTeamContactRoute: ApiTeamContactRoute,
   ApiTeamManagementRoute: ApiTeamManagementRoute,
   ApiTeamNotificationsRoute: ApiTeamNotificationsRoute,
@@ -1883,6 +2138,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiWebhooksEvolutionRoute: ApiWebhooksEvolutionRoute,
   ApiWebhooksKognaMetaLeadsRoute: ApiWebhooksKognaMetaLeadsRoute,
   ApiWebhooksMetaLeadsRoute: ApiWebhooksMetaLeadsRoute,
+  ApiWebhooksStarInboxRoute: ApiWebhooksStarInboxRoute,
   ApiFinanceiroCollectionsTodayRoute: ApiFinanceiroCollectionsTodayRoute,
   ApiWebhooksMakeMetaLeadRoute: ApiWebhooksMakeMetaLeadRoute,
 }

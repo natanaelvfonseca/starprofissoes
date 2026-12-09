@@ -15,6 +15,9 @@ import {
   UserRoundCheck,
   UsersRound,
   BrainCircuit,
+  Wallet,
+  QrCode,
+  MessageCircle,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -47,6 +50,7 @@ import {
   canSwitchActiveUnit,
   canViewGrowth,
   canViewManagement,
+  canViewFinancial,
   canTransferLeads,
   canViewSalesAi,
   canViewStudents,
@@ -56,6 +60,7 @@ import {
 import { cn } from "@/lib/utils";
 
 type NavigationItem = {
+  financialOnly?: boolean;
   title: string;
   url: string;
   icon: LucideIcon;
@@ -72,6 +77,15 @@ type NavigationGroup = {
 };
 
 const groups: Array<NavigationGroup> = [
+  {
+    label: "Financeiro",
+    items: [
+      { title: "Dashboard financeiro", url: "/financeiro", icon: Gauge, financialOnly: true },
+      { title: "Atendimento financeiro", url: "/financeiro-atendimento", icon: MessageCircle, financialOnly: true },
+      { title: "Carteira de Cobrança", url: "/cobranca", icon: Wallet, financialOnly: true },
+      { title: "Conexões", url: "/financeiro-conexoes", icon: QrCode, financialOnly: true },
+    ],
+  },
   {
     label: "Visão geral",
     items: [{ title: "Dashboard", url: "/", icon: Gauge }],
@@ -129,9 +143,10 @@ export function AppSidebar() {
   const [switchingUnit, setSwitchingUnit] = React.useState(false);
   const collapsed = state === "collapsed";
   const path = useRouterState({ select: (r) => r.location.pathname });
+  const financialModule = path === "/cobranca" || path.startsWith("/financeiro");
   const user = session?.user;
   const activeUnit = session?.activeUnit;
-  const isActive = (url: string) => (url === "/" ? path === "/" : path.startsWith(url));
+  const isActive = (url: string) => (url === "/" ? path === "/" : path === url || path.startsWith(url + "/"));
   const canViewManagementArea = user ? canViewManagement(user.role) : false;
   const canViewStudentList = user ? canViewStudents(user.role) : false;
   const canSeeSalesAi = user ? canViewSalesAi(user.role) : false;
@@ -161,6 +176,7 @@ export function AppSidebar() {
   const visibleGroups = groups
     .filter(
       (group) =>
+        (financialModule ? group.label === "Financeiro" : group.label !== "Financeiro") &&
         (group.label !== "Crescimento" || (user ? canViewGrowth(user.role) : false)) &&
         (group.label !== "Gestão" ||
           canViewManagementArea ||
@@ -170,6 +186,7 @@ export function AppSidebar() {
       ...group,
       items: group.items.filter(
         (item) =>
+          (!item.financialOnly || (user ? canViewFinancial(user.role) : false)) &&
           (!item.managementOnly || canViewManagementArea) &&
           (!item.teamManagementOnly || (user ? canTransferLeads(user.role) : false)) &&
           (!item.studentViewOnly || canViewStudentList) &&
@@ -186,7 +203,7 @@ export function AppSidebar() {
       ? [{ title: "Usuários", url: "/usuarios", icon: UsersRound }]
       : []),
   ];
-  const navGroups = administrationItems.length
+  const navGroups = !financialModule && administrationItems.length
     ? [...visibleGroups, { label: "Administração", items: administrationItems }]
     : visibleGroups;
 

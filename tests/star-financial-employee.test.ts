@@ -1,0 +1,9 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {buildEmployeeRecommendation,defaultEmployeePolicy,parseEmployeePolicy,parseEmployeeRequest,type EmployeeCase,type EmployeeRequest} from "../src/lib/star-financial-employee.ts";
+const c:EmployeeCase={status:"open",sourceStatus:"reported_by_sheet",amount:100.01,currency:"BRL",dueDate:null,reviewReasons:[],hasPromise:false};
+const r:EmployeeRequest={intent:"installments",installments:3,discountPct:0,language:"pt",verified:true};
+test("default policy does not authorize installments or discounts",()=>assert.equal(buildEmployeeRecommendation(c,defaultEmployeePolicy,r).proposal,null));
+test("approved policy yields exact cent reconciliation",()=>{const p=buildEmployeeRecommendation(c,{maxInstallments:3,maxDiscountPct:0},r).proposal!;assert.equal(p.schedule.reduce((a,b)=>a+b,0),10001);assert.deepEqual(p.schedule,[3334,3334,3333]);});
+test("unknown currency, shared phone, unverified balance and prior promise stop proposals",()=>{for(const patch of [{currency:"UNKNOWN"},{reviewReasons:["Telefone duplicado"]},{hasPromise:true},{status:"paid"},{amount:null},{sourceStatus:"not_returned"}])assert.equal(buildEmployeeRecommendation({...c,...patch},{maxInstallments:3,maxDiscountPct:0},r).proposal,null);assert.equal(buildEmployeeRecommendation(c,{maxInstallments:3,maxDiscountPct:0},{...r,verified:false}).proposal,null);});
+test("policy and request reject out-of-range values and non-numeric data",()=>{assert.equal(parseEmployeePolicy({maxInstallments:0,maxDiscountPct:0}),null);assert.equal(parseEmployeePolicy({maxInstallments:3,maxDiscountPct:101}),null);assert.equal(parseEmployeeRequest({...r,discountPct:NaN}),null);assert.equal(parseEmployeeRequest({...r,verified:"true"}),null);assert.equal(parseEmployeeRequest({...r,intent:["review"]}),null);});
