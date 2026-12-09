@@ -1,7 +1,7 @@
 import {ensureInbox} from "@/lib/server/star-received-inbox";
 import {ensureRuntimeSchema,queryDb,withTransaction} from "@/lib/server/db";
 import {inboxControlLock,isManualReplyBlocked,parseManualReply} from "@/lib/star-inbox-control";
-import {replyToStarPilot} from "@/lib/server/star-waha";
+import {replyToStarPilot} from "@/lib/server/star-evolution";
 let ready:Promise<void>|undefined;
 export function ensureInboxControl(){
  return ready??=ensureInbox().then(()=>ensureRuntimeSchema("star-inbox-control-v1",`

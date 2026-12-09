@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { canManageWhatsappConnection, canViewFinancial } from "@/lib/auth-types";
 import { getSessionFromRequest } from "@/lib/server/auth";
 import { getUnitFromBody, getUnitFromRequest } from "@/lib/server/commercial-schema";
-import { connectionStatus, startConnection, stopConnection } from "@/lib/server/star-waha";
+import { connectionStatus, startConnection, stopConnection } from "@/lib/server/star-evolution";
 import { readLimitedJson, RequestBodyTooLarge } from "@/lib/server/request-body";
 import { isSameOriginMutation } from "@/lib/request-security";
 

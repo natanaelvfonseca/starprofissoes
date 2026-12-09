@@ -1,5 +1,5 @@
 import {ensureWorkspace,listFinancialWorkspace} from "@/lib/server/star-financial-workspace";
-import {readExistingFinancialChat} from "@/lib/server/star-waha";
+import {readExistingFinancialChat} from "@/lib/server/star-evolution";
 import {withTransaction} from "@/lib/server/db";
 import {parseExistingChatMessages} from "@/lib/star-inbound";
 export async function importFinancialChat(unitId:string,titleId:string,userId:string){

@@ -11,7 +11,7 @@ export function parseMessageAck(value:unknown):number|null{
 export function parseInboxAck(value:unknown){
  if(!value||typeof value!=="object")return null;
  const e=value as Record<string,unknown>;
- if(e.event!=="message.ack"||typeof e.session!=="string"||!/^star_[a-f0-9]{8}_[a-f0-9]{16}$/.test(e.session)||!e.payload||typeof e.payload!=="object")return null;
+ if(e.event!=="message.ack"||typeof e.session!=="string"||!/^star_(?:fin_)?[a-f0-9]{8}_[a-f0-9]{16}$/.test(e.session)||!e.payload||typeof e.payload!=="object")return null;
  const p=e.payload as Record<string,unknown>;
  const ack=parseMessageAck(p.ack);
  if(ack===null||typeof p.id!=="string"||p.id.length>300||!/^true_\d{5,24}@(c\.us|lid)_.+$/.test(p.id))return null;
@@ -20,7 +20,7 @@ export function parseInboxAck(value:unknown){
 export function parseInboxMessage(value:unknown,now=Date.now()){
  if(!value||typeof value!=="object")return null;
  const e=value as Record<string,unknown>;
- if(!["message","message.any"].includes(String(e.event))||typeof e.session!=="string"||!/^star_[a-f0-9]{8}_[a-f0-9]{16}$/.test(e.session)||!e.payload||typeof e.payload!=="object")return null;
+ if(!["message","message.any"].includes(String(e.event))||typeof e.session!=="string"||!/^star_(?:fin_)?[a-f0-9]{8}_[a-f0-9]{16}$/.test(e.session)||!e.payload||typeof e.payload!=="object")return null;
  const p=e.payload as Record<string,unknown>;
  if(typeof p.fromMe!=="boolean"||typeof p.id!=="string"||p.id.length>300||typeof p.timestamp!=="number"||!Number.isFinite(p.timestamp))return null;
  const match=/^(true|false)_(\d{5,24}@(c\.us|lid))_(.+)$/.exec(p.id);

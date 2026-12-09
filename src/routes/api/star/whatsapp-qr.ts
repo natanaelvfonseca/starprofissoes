@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getSessionFromRequest } from "@/lib/server/auth";
 import { canManageWhatsappConnection } from "@/lib/auth-types";
 import { getUnitFromRequest } from "@/lib/server/commercial-schema";
-import { connectionQr } from "@/lib/server/star-waha";
+import { connectionQr } from "@/lib/server/star-evolution";
 
 export const Route=createFileRoute("/api/star/whatsapp-qr")({
   server:{handlers:{

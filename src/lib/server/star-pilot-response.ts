@@ -7,7 +7,7 @@ import {inboxControlLock} from "@/lib/star-inbox-control";
 import {ensureInbox} from "@/lib/server/star-received-inbox";
 import {ensureWorkspace} from "@/lib/server/star-financial-workspace";
 import {ensureRuntimeSchema,queryDb,withTransaction} from "@/lib/server/db";
-import {replyToStarPilot,readExistingFinancialChat} from "@/lib/server/star-waha";
+import {replyToStarPilot,readExistingFinancialChat} from "@/lib/server/star-evolution";
 import {type PilotMessage} from "@/lib/star-pilot-response";
 let ready:Promise<void>|undefined;
 function ensurePilot(){

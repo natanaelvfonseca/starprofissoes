@@ -71,7 +71,7 @@ export function WhatsappCobrancaConnection({unitId,canManage}:{
      const payload=await response.json().catch(()=>({}));
      if(!response.ok)throw new Error(payload.error??"Não foi possível concluir a solicitação.");
      setConnection(payload as Connection);setQrFailed(false);setQrVersion(v=>v+1);
-     setNotice(kind==="start"?"Conexão iniciada. Se necessário, leia o QR Code pelo WhatsApp do celular.":"Conexão pausada pelo administrador.");
+     setNotice(kind==="start"?"Conexão iniciada. Se necessário, leia o QR Code pelo WhatsApp do celular.":"Conexão financeira desconectada pelo administrador.");
    } catch(e) {setError(e instanceof Error?e.message:"O serviço não respondeu.");}
    finally {setBusy(false);}
  };
@@ -83,7 +83,7 @@ export function WhatsappCobrancaConnection({unitId,canManage}:{
   <div className="flex flex-wrap items-start justify-between gap-3">
    <div className="flex items-start gap-3">
     <span className="rounded-xl bg-[#FFF0E5] p-2.5 text-[#16006C]"><MessageCircle className="h-6 w-6"/></span>
-    <div><h2 className="text-lg font-extrabold text-[#21242C]">WhatsApp da Star</h2>
+    <div><h2 className="text-lg font-extrabold text-[#21242C]">WhatsApp financeiro · Evolution API</h2>
       <p className="mt-1 text-xs text-slate-500">Conecte um número da escola por QR Code, com status em tempo real.</p></div>
    </div>
    {loading?<span className="rounded-full bg-slate-50 px-3 py-1 text-xs text-slate-500">Consultando…</span>:
@@ -102,7 +102,7 @@ export function WhatsappCobrancaConnection({unitId,canManage}:{
    {!connection.configured?<div className="flex items-start gap-3 rounded-xl border border-amber-100 bg-[#FFF8EE] p-4">
      <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700"/>
      <div><p className="text-sm font-bold text-amber-900">Integração ainda não habilitada</p>
-       <p className="mt-1 text-xs text-amber-800">O administrador deve configurar as variáveis STAR_FINANCIAL_WAHA_BASE_URL e STAR_FINANCIAL_WAHA_API_KEY no EasyPanel. Não exponha a chave no navegador.</p></div>
+       <p className="mt-1 text-xs text-amber-800">A Evolution API da Star precisa estar configurada no servidor. Não exponha a chave no navegador.</p></div>
     </div>:<>
     {isReady?<div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
       <span className="rounded-xl bg-white p-3 text-emerald-700"><CheckCircle2 className="h-6 w-6"/></span>
@@ -126,8 +126,8 @@ export function WhatsappCobrancaConnection({unitId,canManage}:{
      {canManage&&!isReady?<button type="button" disabled={busy} onClick={()=>void action("start")} className="inline-flex items-center gap-2 rounded-xl bg-[#16006C] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#E95800] disabled:opacity-50">
        {busy?<Loader2 className="h-4 w-4 animate-spin"/>:<QrCode className="h-4 w-4"/>}
        {connection.hasSession?"Reiniciar conexão":"Gerar QR Code"}</button>:null}
-     {canManage&&isReady?<button type="button" disabled={busy} onClick={()=>{if(window.confirm("Pausar a sessão WhatsApp da Star?"))void action("stop");}} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
-       <PauseCircle className="h-4 w-4"/> Pausar conexão</button>:null}
+     {canManage&&isReady?<button type="button" disabled={busy} onClick={()=>{if(window.confirm("Desconectar somente o WhatsApp financeiro desta unidade?"))void action("stop");}} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+       <PauseCircle className="h-4 w-4"/> Desconectar</button>:null}
      <button type="button" onClick={()=>{setQrFailed(false);setQrVersion(v=>v+1);void load().catch(()=>undefined);}} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600">
        <RefreshCw className="h-4 w-4"/> Atualizar status</button>
     </div>

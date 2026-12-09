@@ -1,12 +1,13 @@
+import {financialEvolutionName,financialEvolutionMessage,financialEvolutionAck} from "@/lib/star-evolution-events";
 import {negotiationGuidance} from "@/lib/star-negotiation";
 import {employeePolicy} from "@/lib/server/star-financial-employee";
 import {exactFinancialPhone,matchFinancialPhone,type FinancialContext} from "@/lib/star-inbox-financial-context";
 import {financialWorkspaceDetail,listFinancialWorkspace} from "@/lib/server/star-financial-workspace";
 import {avatarCdnUrl,phoneFromJid,presentableName} from "@/lib/star-contact-identity";
-import {randomBytes} from "node:crypto";
+import {randomBytes,timingSafeEqual} from "node:crypto";
 import {ensureRuntimeSchema,queryDb} from "@/lib/server/db";
-import {ensureStarWhatsappSchema,configureReceivedWebhook,readInboxContact} from "@/lib/server/star-waha";
-import {parseInboxMessage,parseInboxAck,verifyInboxSignature} from "@/lib/star-received-inbox";
+import {ensureStarWhatsappSchema,configureReceivedWebhook,readInboxContact} from "@/lib/server/star-evolution";
+import {parseInboxMessage,parseInboxAck} from "@/lib/star-received-inbox";
 let schema:Promise<void>|undefined;
 export function ensureInbox(){
  return schema??=ensureStarWhatsappSchema().then(()=>ensureRuntimeSchema("star-received-inbox-v3",`
@@ -47,14 +48,24 @@ export async function enableInbox(unitId:string){
  await configureReceivedWebhook(unitId,hook.session_name,hook.signing_key);
  await queryDb("update app_star_inbox_hooks set configured_at=now() where unit_id=$1 and session_name=$2",[unitId,hook.session_name]);
 }
-export async function receiveInbox(raw:Buffer,signature:string|null,algorithm:string|null){
- let value:unknown;try{value=JSON.parse(raw.toString("utf8"));}catch{return 400;}
- if(!value||typeof value!=="object")return 400;
- const session=(value as Record<string,unknown>).session;
- if(typeof session!=="string"||!/^star_[a-f0-9]{8}_[a-f0-9]{16}$/.test(session)||!signature||algorithm!=="sha512")return 401;
+export async function receiveEvolutionFinancialInbox(raw:Buffer,token:string|null){
+ if(!token||! /^[a-f0-9]{64}$/.test(token))return 401;
+ let root:Record<string,unknown>;try{const parsed=JSON.parse(raw.toString("utf8"));if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return 400;root=parsed;}catch{return 400;}
+ const session=root.instance??root.instanceName;
+ if(!financialEvolutionName(session))return 401;
  await ensureInbox();
- const r=await queryDb<{unit_id:string;signing_key:string}>(`select h.unit_id,h.signing_key from app_star_inbox_hooks h join app_star_whatsapp_connections w on w.unit_id=h.unit_id and w.session_name=h.session_name where h.session_name=$1 and w.state<>'stopped'`,[session]);
- if(!r.rowCount||!verifyInboxSignature(raw,signature,algorithm,r.rows[0].signing_key))return 401;
+ const r=await queryDb<{signing_key:string}>(`select h.signing_key from app_star_inbox_hooks h join app_star_whatsapp_connections w on w.unit_id=h.unit_id and w.session_name=h.session_name where h.session_name=$1 and w.state='ready'`,[session]);
+ const key=r.rows[0]?.signing_key;
+ if(!key||key.length!==token.length||!timingSafeEqual(Buffer.from(key),Buffer.from(token)))return 401;
+ const event=String(root.event??"").toLowerCase().replace(/_/g,".");
+ const data=Array.isArray(root.data)?root.data:[root.data];
+ for(const item of data.slice(0,100)){
+  const value=event==="messages.update"?financialEvolutionAck(item,session):["messages.upsert","send.message"].includes(event)?financialEvolutionMessage(item,session):null;
+  if(value)await storeFinancialEvent(session,value);
+ }
+ return 204;
+}
+async function storeFinancialEvent(session:string,value:unknown){
  const receipt=parseInboxAck(value);
  if(receipt){
   await queryDb(`insert into app_star_inbox_acks(session_name,provider_id,ack) values($1,$2,$3)
@@ -65,7 +76,7 @@ export async function receiveInbox(raw:Buffer,signature:string|null,algorithm:st
  if(!m)return 204;
  await queryDb(`with accepted as (
  insert into app_star_inbox_messages(unit_id,session_name,chat_id,provider_id,body,message_at,has_media,direction,ack)
- select h.unit_id,h.session_name,$2,$3,$4,$5,$6,$9,$10 from app_star_inbox_hooks h join app_star_whatsapp_connections w on w.unit_id=h.unit_id and w.session_name=h.session_name where h.session_name=$1 and w.state<>'stopped'
+ select h.unit_id,h.session_name,$2,$3,$4,$5,$6,$9,$10 from app_star_inbox_hooks h join app_star_whatsapp_connections w on w.unit_id=h.unit_id and w.session_name=h.session_name where h.session_name=$1 and w.state='ready'
  on conflict(session_name,provider_id) do nothing returning unit_id,session_name,chat_id)
  insert into app_star_inbox_contacts(unit_id,session_name,chat_id,phone,display_name)
  select unit_id,session_name,chat_id,$7,$8 from accepted
