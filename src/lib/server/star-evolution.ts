@@ -42,7 +42,9 @@ async function state(name:string){
  catch(e){if(e instanceof EvolutionRequestError&&e.status===404)return "missing";throw e;}
 }
 async function remoteInfo(name:string){
- const raw=await requestEvolution("/instance/fetchInstances?instanceName="+path(name));
+ let raw:unknown;
+ try{raw=await requestEvolution("/instance/fetchInstances?instanceName="+path(name));}
+ catch(e){if(e instanceof EvolutionRequestError&&e.status===404)return null;throw e;}
  const list=Array.isArray(raw)?raw:Array.isArray(record(raw).instances)?record(raw).instances as unknown[]:null;
  if(!list)throw Error("Resposta de instâncias não reconhecida.");
  return list.map(record).find(x=>String(x.name??x.instanceName??record(x.instance).instanceName??record(x.instance).name??"")===name)??null;
@@ -82,8 +84,8 @@ export async function startConnection(unitId:string,userId:string){
  });
  try{
   await assertFinancial(name);
-  const info=await remoteInfo(name);
-  if(!info)await post("/instance/create",{instanceName:name,token:"",qrcode:true,integration:"WHATSAPP-BAILEYS",rejectCall:false,groupsIgnore:true});
+  const current=await state(name);
+  if(current==="missing")await post("/instance/create",{instanceName:name,token:"",qrcode:true,integration:"WHATSAPP-BAILEYS",rejectCall:false,groupsIgnore:true});
   await post("/settings/set/"+path(name),{groupsIgnore:true,rejectCall:false,alwaysOnline:false,readMessages:false,readStatus:false}).catch(()=>null);
   await queryDb("update app_star_whatsapp_connections set state='ready',started_at=null,updated_at=now() where unit_id=$1 and session_name=$2",[unitId,name]);
   // Separate webhook, never the commercial lead intake.
