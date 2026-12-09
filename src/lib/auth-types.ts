@@ -114,10 +114,6 @@ export function canManageFinancialIntegration(role: UserRole) {
   return role === "DEV" || role === "CEO";
 }
 
-export function canViewStudentSwitcher(role: UserRole) {
-  return role === "DEV";
-}
-
 export function canSwitchActiveUnit(role: UserRole) {
   return role === "DEV" || role === "CEO" || role === "CVO" || role === "MARKETING";
 }

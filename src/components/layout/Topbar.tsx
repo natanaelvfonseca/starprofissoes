@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Clock3,
   CreditCard,
-  GraduationCap,
   Loader2,
   Users,
 } from "lucide-react";
@@ -15,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useAuth } from "@/lib/auth";
-import { canViewCrmFinancialSwitcher, canViewStudentSwitcher } from "@/lib/auth-types";
+import { canViewCrmFinancialSwitcher } from "@/lib/auth-types";
 import type { CrmLeadTask } from "@/lib/crm-task-types";
 import type { WhatsappInterventionNotification } from "@/lib/whatsapp-supervision-types";
 import { cn } from "@/lib/utils";
@@ -61,10 +60,8 @@ export function Topbar() {
   const { session } = useAuth();
   const path = useRouterState({ select: (routerState) => routerState.location.pathname });
   const isFinancial = path === "/cobranca" || path.startsWith("/financeiro");
-  const isStudent = path.startsWith("/aluno");
-  const isCrm = !isFinancial && !isStudent;
+  const isCrm = !isFinancial;
   const canShowCrmFinancial = session ? canViewCrmFinancialSwitcher(session.user.role) : false;
-  const canShowStudent = session ? canViewStudentSwitcher(session.user.role) : false;
   const [notifications, setNotifications] = React.useState<Array<CrmLeadTask>>([]);
   const [whatsappNotifications, setWhatsappNotifications] = React.useState<
     Array<WhatsappInterventionNotification>
@@ -280,19 +277,7 @@ export function Topbar() {
                 <span className="hidden sm:inline">Financeiro</span>
               </Link>
             </Button>
-            {canShowStudent ? (
-              <Button
-                asChild
-                size="sm"
-                variant={isStudent ? "default" : "ghost"}
-                className={cn("rounded-lg px-2.5 sm:px-3", isStudent && "bg-gradient-primary")}
-              >
-                <Link to="/aluno">
-                  <GraduationCap className="h-4 w-4" />
-                  <span className="hidden sm:inline">Aluno</span>
-                </Link>
-              </Button>
-            ) : null}
+
           </div>
         ) : null}
         <Popover>
