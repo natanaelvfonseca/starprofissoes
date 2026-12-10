@@ -1,3 +1,4 @@
+import { SdrAttendance } from "@/components/sdr/SdrAttendance";
 import { SdrOperations } from "@/components/sdr/SdrOperations";
 import { SdrAgent } from "@/components/sdr/SdrAgent";
 import * as React from "react";
@@ -20,7 +21,7 @@ type Overview={classes:Class[];lists:List[];counts:Array<{state:SdrState;count:n
 type Contact={id:string;full_name:string;phone:string;observations:string;source_row:number;state:SdrState;reason:string;crm_lead_id:string|null};
 type Contacts={list:{id:string;name:string};contacts:Contact[];total:number;page:number};
 type Source={id:string;title:string;content:string;category:string;status:string;version:number;course_name:string|null;city:string|null;class_date:string|null};
-type Page="dashboard"|"import"|"lists"|"knowledge"|"agent"|"operations";
+type Page="dashboard"|"import"|"lists"|"knowledge"|"agent"|"operations"|"attendance";
 const fmt=(n:number)=>new Intl.NumberFormat("pt-BR").format(n);
 const date=(v:string)=>v?.slice(0,10).split("-").reverse().join("/")||"—";
 const selectClass="h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
@@ -42,10 +43,10 @@ function SdrUnit({unit,page}:{unit:{id:string;name:string};page:Page}){
  const [data,setData]=React.useState<Overview|null>(null),[error,setError]=React.useState(""),[revision,setRevision]=React.useState(0);
  const refresh=()=>setRevision(v=>v+1);
  React.useEffect(()=>{const c=new AbortController();setError("");json<Overview>("/api/sdr/lists?unitId="+encodeURIComponent(unit.id),{signal:c.signal}).then(v=>{if(!c.signal.aborted)setData(v)}).catch(e=>{if(!c.signal.aborted)setError(message(e))});return()=>c.abort()},[unit.id,revision]);
- const titles={dashboard:"Central SDR",import:"Importar lista de leads",lists:"Listas e pipeline",knowledge:"Base de conhecimento",agent:"Minha IA",operations:"Campanhas e follow-up"};
+ const titles={dashboard:"Central SDR",import:"Importar lista de leads",lists:"Listas e pipeline",knowledge:"Base de conhecimento",agent:"Minha IA",operations:"Campanhas e follow-up",attendance:"Atendimento SDR"};
  return <div className="space-y-5"><PageHeader eyebrow={"SDR · "+unit.name} title={titles[page]} description="Ativação e recuperação de oportunidades vinculadas às turmas do CRM." actions={<Button variant="outline" size="sm" onClick={refresh}><RefreshCw className="size-4"/> Atualizar</Button>}/>
- <Notice><div><strong>Operação em preparação</strong><p className="mt-1">Importação, treinamento, simulação e fila de revisão disponíveis. Conexão SDR e envio automático continuam desativados. Nenhuma mensagem será enviada.</p></div></Notice><ErrorLine value={error}/>
- {!data?<Card><CardContent className="p-8 text-sm text-muted-foreground">{error?"Não foi possível carregar. Use Atualizar.":"Carregando dados da unidade…"}</CardContent></Card>:page==="dashboard"?<Dashboard data={data}/>:page==="import"?<ImportList unitId={unit.id} data={data} onSaved={refresh}/>:page==="lists"?<Lists unitId={unit.id} data={data}/>:page==="operations"?<SdrOperations unitId={unit.id}/>:page==="agent"?<SdrAgent unitId={unit.id} classes={data.classes}/>:<Knowledge unitId={unit.id} classes={data.classes} onSaved={refresh}/>}</div>
+ <Notice><div><strong>Operação em preparação</strong><p className="mt-1">Importação, treinamento, simulação, fila e atendimento assistido disponíveis. Conexão SDR e envio automático continuam desativados. Nenhuma mensagem será enviada.</p></div></Notice><ErrorLine value={error}/>
+ {!data?<Card><CardContent className="p-8 text-sm text-muted-foreground">{error?"Não foi possível carregar. Use Atualizar.":"Carregando dados da unidade…"}</CardContent></Card>:page==="dashboard"?<Dashboard data={data}/>:page==="import"?<ImportList unitId={unit.id} data={data} onSaved={refresh}/>:page==="lists"?<Lists unitId={unit.id} data={data}/>:page==="attendance"?<SdrAttendance unitId={unit.id}/>:page==="operations"?<SdrOperations unitId={unit.id}/>:page==="agent"?<SdrAgent unitId={unit.id} classes={data.classes}/>:<Knowledge unitId={unit.id} classes={data.classes} onSaved={refresh}/>}</div>
 }
 function Dashboard({data}:{data:Overview}){
  const count=(s:SdrState)=>data.counts.find(c=>c.state===s)?.count??0;

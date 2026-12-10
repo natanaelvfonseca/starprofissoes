@@ -39,3 +39,10 @@
 - Fila PostgreSQL de ativação e follow-up: tarefas agendadas, em revisão, registradas ou canceladas. Processamento manual de até 25 tarefas vencidas em transação atômica, sem chamada externa; idempotência nos registros de interação.
 - Memória operacional: histórico de anotações e interações registradas pelo operador, resumo e situação do contato. Retornos limitados pela versão do agente e pela data da turma.
 - Bloqueador geral suspende preparação de tarefas e registro de atendimentos, inclusive para a conta proprietária. Encerramento e supressão cancelam pendências. Sem envio de mensagens, transferência real ao CRM, agendador autônomo ou conexão WhatsApp nesta entrega.
+
+### Atendimento assistido integrado à fila
+- Tela Atendimento SDR lista as tarefas em revisão de campanhas em planejamento, com dados da turma e resumo operacional.
+- Geração manual de proposta com agente versionado e conhecimento publicado da unidade/curso/turma. Contexto opcional, histórico e resumo com minimização de identificadores por correspondência textual; revisão humana obrigatória, sem garantia de anonimização completa.
+- Reserva persistente, idempotência, revalidação de elegibilidade/bloqueios/limites antes e após a geração e detecção de alteração na memória durante o processamento.
+- Proposta de resposta, intenção e próximo passo ficam separados de interação efetivamente ocorrida. Não envia, não agenda automaticamente, não altera o CRM. Sem chave configurada, falha explicitamente nas conversas livres; regras determinísticas independem do modelo.
+- Próxima integração: canal oficial de atendimento, webhooks e processamento autônomo controlado.

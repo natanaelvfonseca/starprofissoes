@@ -24,6 +24,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as MetaAdsRouteImport } from './routes/meta-ads'
 import { Route as PerfilRouteImport } from './routes/perfil'
 import { Route as SdrRouteImport } from './routes/sdr'
+import { Route as SdrAtendimentoRouteImport } from './routes/sdr-atendimento'
 import { Route as SdrCampanhasRouteImport } from './routes/sdr-campanhas'
 import { Route as SdrConhecimentoRouteImport } from './routes/sdr-conhecimento'
 import { Route as SdrIaRouteImport } from './routes/sdr-ia'
@@ -83,6 +84,7 @@ import { Route as ApiIntegrationsEvolutionRouteImport } from './routes/api/integ
 import { Route as ApiMetaConnectUrlRouteImport } from './routes/api/meta/connect-url'
 import { Route as ApiMetaOauthCompleteRouteImport } from './routes/api/meta/oauth-complete'
 import { Route as ApiSdrAgentRouteImport } from './routes/api/sdr/agent'
+import { Route as ApiSdrAttendanceRouteImport } from './routes/api/sdr/attendance'
 import { Route as ApiSdrKnowledgeRouteImport } from './routes/api/sdr/knowledge'
 import { Route as ApiSdrListsRouteImport } from './routes/api/sdr/lists'
 import { Route as ApiSdrOperationsRouteImport } from './routes/api/sdr/operations'
@@ -189,6 +191,11 @@ const PerfilRoute = PerfilRouteImport.update({
 const SdrRoute = SdrRouteImport.update({
   id: '/sdr',
   path: '/sdr',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SdrAtendimentoRoute = SdrAtendimentoRouteImport.update({
+  id: '/sdr-atendimento',
+  path: '/sdr-atendimento',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SdrCampanhasRoute = SdrCampanhasRouteImport.update({
@@ -491,6 +498,11 @@ const ApiSdrAgentRoute = ApiSdrAgentRouteImport.update({
   path: '/api/sdr/agent',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSdrAttendanceRoute = ApiSdrAttendanceRouteImport.update({
+  id: '/api/sdr/attendance',
+  path: '/api/sdr/attendance',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSdrKnowledgeRoute = ApiSdrKnowledgeRouteImport.update({
   id: '/api/sdr/knowledge',
   path: '/api/sdr/knowledge',
@@ -680,6 +692,7 @@ export interface FileRoutesByFullPath {
   '/meta-ads': typeof MetaAdsRoute
   '/perfil': typeof PerfilRoute
   '/sdr': typeof SdrRoute
+  '/sdr-atendimento': typeof SdrAtendimentoRoute
   '/sdr-campanhas': typeof SdrCampanhasRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
   '/sdr-ia': typeof SdrIaRoute
@@ -739,6 +752,7 @@ export interface FileRoutesByFullPath {
   '/api/meta/connect-url': typeof ApiMetaConnectUrlRoute
   '/api/meta/oauth-complete': typeof ApiMetaOauthCompleteRoute
   '/api/sdr/agent': typeof ApiSdrAgentRoute
+  '/api/sdr/attendance': typeof ApiSdrAttendanceRoute
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
   '/api/sdr/operations': typeof ApiSdrOperationsRoute
@@ -788,6 +802,7 @@ export interface FileRoutesByTo {
   '/meta-ads': typeof MetaAdsRoute
   '/perfil': typeof PerfilRoute
   '/sdr': typeof SdrRoute
+  '/sdr-atendimento': typeof SdrAtendimentoRoute
   '/sdr-campanhas': typeof SdrCampanhasRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
   '/sdr-ia': typeof SdrIaRoute
@@ -847,6 +862,7 @@ export interface FileRoutesByTo {
   '/api/meta/connect-url': typeof ApiMetaConnectUrlRoute
   '/api/meta/oauth-complete': typeof ApiMetaOauthCompleteRoute
   '/api/sdr/agent': typeof ApiSdrAgentRoute
+  '/api/sdr/attendance': typeof ApiSdrAttendanceRoute
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
   '/api/sdr/operations': typeof ApiSdrOperationsRoute
@@ -897,6 +913,7 @@ export interface FileRoutesById {
   '/meta-ads': typeof MetaAdsRoute
   '/perfil': typeof PerfilRoute
   '/sdr': typeof SdrRoute
+  '/sdr-atendimento': typeof SdrAtendimentoRoute
   '/sdr-campanhas': typeof SdrCampanhasRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
   '/sdr-ia': typeof SdrIaRoute
@@ -956,6 +973,7 @@ export interface FileRoutesById {
   '/api/meta/connect-url': typeof ApiMetaConnectUrlRoute
   '/api/meta/oauth-complete': typeof ApiMetaOauthCompleteRoute
   '/api/sdr/agent': typeof ApiSdrAgentRoute
+  '/api/sdr/attendance': typeof ApiSdrAttendanceRoute
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
   '/api/sdr/operations': typeof ApiSdrOperationsRoute
@@ -1007,6 +1025,7 @@ export interface FileRouteTypes {
     | '/meta-ads'
     | '/perfil'
     | '/sdr'
+    | '/sdr-atendimento'
     | '/sdr-campanhas'
     | '/sdr-conhecimento'
     | '/sdr-ia'
@@ -1066,6 +1085,7 @@ export interface FileRouteTypes {
     | '/api/meta/connect-url'
     | '/api/meta/oauth-complete'
     | '/api/sdr/agent'
+    | '/api/sdr/attendance'
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
     | '/api/sdr/operations'
@@ -1115,6 +1135,7 @@ export interface FileRouteTypes {
     | '/meta-ads'
     | '/perfil'
     | '/sdr'
+    | '/sdr-atendimento'
     | '/sdr-campanhas'
     | '/sdr-conhecimento'
     | '/sdr-ia'
@@ -1174,6 +1195,7 @@ export interface FileRouteTypes {
     | '/api/meta/connect-url'
     | '/api/meta/oauth-complete'
     | '/api/sdr/agent'
+    | '/api/sdr/attendance'
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
     | '/api/sdr/operations'
@@ -1223,6 +1245,7 @@ export interface FileRouteTypes {
     | '/meta-ads'
     | '/perfil'
     | '/sdr'
+    | '/sdr-atendimento'
     | '/sdr-campanhas'
     | '/sdr-conhecimento'
     | '/sdr-ia'
@@ -1282,6 +1305,7 @@ export interface FileRouteTypes {
     | '/api/meta/connect-url'
     | '/api/meta/oauth-complete'
     | '/api/sdr/agent'
+    | '/api/sdr/attendance'
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
     | '/api/sdr/operations'
@@ -1332,6 +1356,7 @@ export interface RootRouteChildren {
   MetaAdsRoute: typeof MetaAdsRoute
   PerfilRoute: typeof PerfilRoute
   SdrRoute: typeof SdrRoute
+  SdrAtendimentoRoute: typeof SdrAtendimentoRoute
   SdrCampanhasRoute: typeof SdrCampanhasRoute
   SdrConhecimentoRoute: typeof SdrConhecimentoRoute
   SdrIaRoute: typeof SdrIaRoute
@@ -1385,6 +1410,7 @@ export interface RootRouteChildren {
   ApiMetaConnectUrlRoute: typeof ApiMetaConnectUrlRoute
   ApiMetaOauthCompleteRoute: typeof ApiMetaOauthCompleteRoute
   ApiSdrAgentRoute: typeof ApiSdrAgentRoute
+  ApiSdrAttendanceRoute: typeof ApiSdrAttendanceRoute
   ApiSdrKnowledgeRoute: typeof ApiSdrKnowledgeRoute
   ApiSdrListsRoute: typeof ApiSdrListsRoute
   ApiSdrOperationsRoute: typeof ApiSdrOperationsRoute
@@ -1513,6 +1539,13 @@ declare module '@tanstack/react-router' {
       path: '/sdr'
       fullPath: '/sdr'
       preLoaderRoute: typeof SdrRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sdr-atendimento': {
+      id: '/sdr-atendimento'
+      path: '/sdr-atendimento'
+      fullPath: '/sdr-atendimento'
+      preLoaderRoute: typeof SdrAtendimentoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sdr-campanhas': {
@@ -1928,6 +1961,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSdrAgentRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/sdr/attendance': {
+      id: '/api/sdr/attendance'
+      path: '/api/sdr/attendance'
+      fullPath: '/api/sdr/attendance'
+      preLoaderRoute: typeof ApiSdrAttendanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/sdr/knowledge': {
       id: '/api/sdr/knowledge'
       path: '/api/sdr/knowledge'
@@ -2319,6 +2359,7 @@ const rootRouteChildren: RootRouteChildren = {
   MetaAdsRoute: MetaAdsRoute,
   PerfilRoute: PerfilRoute,
   SdrRoute: SdrRoute,
+  SdrAtendimentoRoute: SdrAtendimentoRoute,
   SdrCampanhasRoute: SdrCampanhasRoute,
   SdrConhecimentoRoute: SdrConhecimentoRoute,
   SdrIaRoute: SdrIaRoute,
@@ -2372,6 +2413,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMetaConnectUrlRoute: ApiMetaConnectUrlRoute,
   ApiMetaOauthCompleteRoute: ApiMetaOauthCompleteRoute,
   ApiSdrAgentRoute: ApiSdrAgentRoute,
+  ApiSdrAttendanceRoute: ApiSdrAttendanceRoute,
   ApiSdrKnowledgeRoute: ApiSdrKnowledgeRoute,
   ApiSdrListsRoute: ApiSdrListsRoute,
   ApiSdrOperationsRoute: ApiSdrOperationsRoute,

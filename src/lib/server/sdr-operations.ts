@@ -46,14 +46,14 @@ export function ensureSdrOperations(){
  `);
  })().catch(e=>{schema=null;throw e});
 }
-async function unitLock(c:PoolClient,unit:string){
+export async function unitLock(c:PoolClient,unit:string){
  await c.query("select pg_advisory_xact_lock(hashtext($1))",["sdr-operations:"+unit]);
 }
-async function requireUnlocked(c:PoolClient,unit:string){
+export async function requireUnlocked(c:PoolClient,unit:string){
  const r=await c.query("select key,value from app_system_settings where key in ('system_locked', $1) for share",["system_locked_unit:"+unit]);
  if(r.rows.find(x=>x.key==="system_locked")?.value!=="false"||r.rows.some(x=>x.key!=="system_locked"&&x.value!=="false"))throw new SdrError("Sistema temporariamente restrito. A fila permanece suspensa.",423);
 }
-async function campaign(c:PoolClient,unit:string,id:string){
+export async function campaign(c:PoolClient,unit:string,id:string){
  const r=await c.query(`select p.*,l.attendance_id,l.course_id,l.status list_status,v.max_followups,v.version,
  (a.status='active' and co.status='active' and a.course_id=l.course_id and a.class_date >= (now() at time zone 'America/Sao_Paulo')::date) class_available
  from app_sdr_campaigns p join app_sdr_lists l on l.id=p.list_id and l.unit_id=p.unit_id
@@ -74,7 +74,7 @@ async function member(c:PoolClient,unit:string,campaignId:string,contactId:strin
  if(!r.rowCount)throw new SdrError("Contato ainda não revisado.",409);
  return r.rows[0];
 }
-async function liveEligibility(c:PoolClient,unit:string,phone:string){
+export async function liveEligibility(c:PoolClient,unit:string,phone:string){
  if(canonicalSdrPhone(phone)!==phone)return "invalid";
  if((await c.query("select 1 from app_sdr_suppressions where unit_id=$1 and phone=$2",[unit,phone])).rowCount)return "suppressed";
  const r=await c.query<{id:string;stage:string;assigned:boolean}>(`select id,stage,(created_by is not null and not shared_queue) assigned from app_leads
