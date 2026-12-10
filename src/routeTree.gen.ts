@@ -24,6 +24,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as MetaAdsRouteImport } from './routes/meta-ads'
 import { Route as PerfilRouteImport } from './routes/perfil'
 import { Route as SdrRouteImport } from './routes/sdr'
+import { Route as SdrCampanhasRouteImport } from './routes/sdr-campanhas'
 import { Route as SdrConhecimentoRouteImport } from './routes/sdr-conhecimento'
 import { Route as SdrIaRouteImport } from './routes/sdr-ia'
 import { Route as SdrImportarRouteImport } from './routes/sdr-importar'
@@ -84,6 +85,7 @@ import { Route as ApiMetaOauthCompleteRouteImport } from './routes/api/meta/oaut
 import { Route as ApiSdrAgentRouteImport } from './routes/api/sdr/agent'
 import { Route as ApiSdrKnowledgeRouteImport } from './routes/api/sdr/knowledge'
 import { Route as ApiSdrListsRouteImport } from './routes/api/sdr/lists'
+import { Route as ApiSdrOperationsRouteImport } from './routes/api/sdr/operations'
 import { Route as ApiStarCollectionActionsRouteImport } from './routes/api/star/collection-actions'
 import { Route as ApiStarCollectionsRouteImport } from './routes/api/star/collections'
 import { Route as ApiStarFinancialEmployeeRouteImport } from './routes/api/star/financial-employee'
@@ -187,6 +189,11 @@ const PerfilRoute = PerfilRouteImport.update({
 const SdrRoute = SdrRouteImport.update({
   id: '/sdr',
   path: '/sdr',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SdrCampanhasRoute = SdrCampanhasRouteImport.update({
+  id: '/sdr-campanhas',
+  path: '/sdr-campanhas',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SdrConhecimentoRoute = SdrConhecimentoRouteImport.update({
@@ -494,6 +501,11 @@ const ApiSdrListsRoute = ApiSdrListsRouteImport.update({
   path: '/api/sdr/lists',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSdrOperationsRoute = ApiSdrOperationsRouteImport.update({
+  id: '/api/sdr/operations',
+  path: '/api/sdr/operations',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiStarCollectionActionsRoute =
   ApiStarCollectionActionsRouteImport.update({
     id: '/api/star/collection-actions',
@@ -668,6 +680,7 @@ export interface FileRoutesByFullPath {
   '/meta-ads': typeof MetaAdsRoute
   '/perfil': typeof PerfilRoute
   '/sdr': typeof SdrRoute
+  '/sdr-campanhas': typeof SdrCampanhasRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
   '/sdr-ia': typeof SdrIaRoute
   '/sdr-importar': typeof SdrImportarRoute
@@ -728,6 +741,7 @@ export interface FileRoutesByFullPath {
   '/api/sdr/agent': typeof ApiSdrAgentRoute
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
+  '/api/sdr/operations': typeof ApiSdrOperationsRoute
   '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
   '/api/star/collections': typeof ApiStarCollectionsRoute
   '/api/star/financial-employee': typeof ApiStarFinancialEmployeeRoute
@@ -774,6 +788,7 @@ export interface FileRoutesByTo {
   '/meta-ads': typeof MetaAdsRoute
   '/perfil': typeof PerfilRoute
   '/sdr': typeof SdrRoute
+  '/sdr-campanhas': typeof SdrCampanhasRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
   '/sdr-ia': typeof SdrIaRoute
   '/sdr-importar': typeof SdrImportarRoute
@@ -834,6 +849,7 @@ export interface FileRoutesByTo {
   '/api/sdr/agent': typeof ApiSdrAgentRoute
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
+  '/api/sdr/operations': typeof ApiSdrOperationsRoute
   '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
   '/api/star/collections': typeof ApiStarCollectionsRoute
   '/api/star/financial-employee': typeof ApiStarFinancialEmployeeRoute
@@ -881,6 +897,7 @@ export interface FileRoutesById {
   '/meta-ads': typeof MetaAdsRoute
   '/perfil': typeof PerfilRoute
   '/sdr': typeof SdrRoute
+  '/sdr-campanhas': typeof SdrCampanhasRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
   '/sdr-ia': typeof SdrIaRoute
   '/sdr-importar': typeof SdrImportarRoute
@@ -941,6 +958,7 @@ export interface FileRoutesById {
   '/api/sdr/agent': typeof ApiSdrAgentRoute
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
+  '/api/sdr/operations': typeof ApiSdrOperationsRoute
   '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
   '/api/star/collections': typeof ApiStarCollectionsRoute
   '/api/star/financial-employee': typeof ApiStarFinancialEmployeeRoute
@@ -989,6 +1007,7 @@ export interface FileRouteTypes {
     | '/meta-ads'
     | '/perfil'
     | '/sdr'
+    | '/sdr-campanhas'
     | '/sdr-conhecimento'
     | '/sdr-ia'
     | '/sdr-importar'
@@ -1049,6 +1068,7 @@ export interface FileRouteTypes {
     | '/api/sdr/agent'
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
+    | '/api/sdr/operations'
     | '/api/star/collection-actions'
     | '/api/star/collections'
     | '/api/star/financial-employee'
@@ -1095,6 +1115,7 @@ export interface FileRouteTypes {
     | '/meta-ads'
     | '/perfil'
     | '/sdr'
+    | '/sdr-campanhas'
     | '/sdr-conhecimento'
     | '/sdr-ia'
     | '/sdr-importar'
@@ -1155,6 +1176,7 @@ export interface FileRouteTypes {
     | '/api/sdr/agent'
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
+    | '/api/sdr/operations'
     | '/api/star/collection-actions'
     | '/api/star/collections'
     | '/api/star/financial-employee'
@@ -1201,6 +1223,7 @@ export interface FileRouteTypes {
     | '/meta-ads'
     | '/perfil'
     | '/sdr'
+    | '/sdr-campanhas'
     | '/sdr-conhecimento'
     | '/sdr-ia'
     | '/sdr-importar'
@@ -1261,6 +1284,7 @@ export interface FileRouteTypes {
     | '/api/sdr/agent'
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
+    | '/api/sdr/operations'
     | '/api/star/collection-actions'
     | '/api/star/collections'
     | '/api/star/financial-employee'
@@ -1308,6 +1332,7 @@ export interface RootRouteChildren {
   MetaAdsRoute: typeof MetaAdsRoute
   PerfilRoute: typeof PerfilRoute
   SdrRoute: typeof SdrRoute
+  SdrCampanhasRoute: typeof SdrCampanhasRoute
   SdrConhecimentoRoute: typeof SdrConhecimentoRoute
   SdrIaRoute: typeof SdrIaRoute
   SdrImportarRoute: typeof SdrImportarRoute
@@ -1362,6 +1387,7 @@ export interface RootRouteChildren {
   ApiSdrAgentRoute: typeof ApiSdrAgentRoute
   ApiSdrKnowledgeRoute: typeof ApiSdrKnowledgeRoute
   ApiSdrListsRoute: typeof ApiSdrListsRoute
+  ApiSdrOperationsRoute: typeof ApiSdrOperationsRoute
   ApiStarCollectionActionsRoute: typeof ApiStarCollectionActionsRoute
   ApiStarCollectionsRoute: typeof ApiStarCollectionsRoute
   ApiStarFinancialEmployeeRoute: typeof ApiStarFinancialEmployeeRoute
@@ -1487,6 +1513,13 @@ declare module '@tanstack/react-router' {
       path: '/sdr'
       fullPath: '/sdr'
       preLoaderRoute: typeof SdrRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sdr-campanhas': {
+      id: '/sdr-campanhas'
+      path: '/sdr-campanhas'
+      fullPath: '/sdr-campanhas'
+      preLoaderRoute: typeof SdrCampanhasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sdr-conhecimento': {
@@ -1909,6 +1942,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSdrListsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/sdr/operations': {
+      id: '/api/sdr/operations'
+      path: '/api/sdr/operations'
+      fullPath: '/api/sdr/operations'
+      preLoaderRoute: typeof ApiSdrOperationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/star/collection-actions': {
       id: '/api/star/collection-actions'
       path: '/api/star/collection-actions'
@@ -2279,6 +2319,7 @@ const rootRouteChildren: RootRouteChildren = {
   MetaAdsRoute: MetaAdsRoute,
   PerfilRoute: PerfilRoute,
   SdrRoute: SdrRoute,
+  SdrCampanhasRoute: SdrCampanhasRoute,
   SdrConhecimentoRoute: SdrConhecimentoRoute,
   SdrIaRoute: SdrIaRoute,
   SdrImportarRoute: SdrImportarRoute,
@@ -2333,6 +2374,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSdrAgentRoute: ApiSdrAgentRoute,
   ApiSdrKnowledgeRoute: ApiSdrKnowledgeRoute,
   ApiSdrListsRoute: ApiSdrListsRoute,
+  ApiSdrOperationsRoute: ApiSdrOperationsRoute,
   ApiStarCollectionActionsRoute: ApiStarCollectionActionsRoute,
   ApiStarCollectionsRoute: ApiStarCollectionsRoute,
   ApiStarFinancialEmployeeRoute: ApiStarFinancialEmployeeRoute,

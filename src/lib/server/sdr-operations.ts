@@ -1,0 +1,224 @@
+import type {PoolClient} from "pg";
+import {ensureRuntimeSchema,queryDb,withTransaction} from "@/lib/server/db";
+import {ensureSdrIntelligence} from "@/lib/server/sdr-intelligence";
+import {ensureSystemSettingsSchema} from "@/lib/server/system-settings";
+import {SdrError} from "@/lib/server/sdr";
+import {canonicalSdrPhone,classifySdrMatch} from "@/lib/sdr";
+import {mayScheduleFollowup,nextOperationalState,type SdrOperation} from "@/lib/sdr-operations";
+
+let schema:Promise<void>|null=null;
+export function ensureSdrOperations(){
+ return schema??=(async()=>{
+ await ensureSdrIntelligence();await ensureSystemSettingsSchema();
+ await ensureRuntimeSchema("sdr-operations-v1",`
+ create table if not exists app_sdr_campaigns(
+ id uuid primary key default gen_random_uuid(),unit_id uuid not null references app_units(id),
+ list_id uuid not null,agent_version_id uuid not null,status text not null default 'draft' check(status in ('draft','planning','paused','closed')),
+ created_by uuid references app_users(id),created_at timestamptz not null default now(),updated_at timestamptz not null default now(),
+ unique(unit_id,id),unique(unit_id,list_id),
+ foreign key(unit_id,list_id) references app_sdr_lists(unit_id,id),
+ foreign key(unit_id,agent_version_id) references app_sdr_agent_versions(unit_id,id));
+ create table if not exists app_sdr_members(
+ id uuid primary key default gen_random_uuid(),unit_id uuid not null,campaign_id uuid not null,
+ contact_id uuid not null references app_sdr_list_contacts(id),phone text not null,
+ state text not null default 'ready' check(state in ('ready','contacted','conversation','followup','qualified','closed')),
+ permission_ref text not null,approved_by uuid references app_users(id),approved_at timestamptz not null default now(),
+ summary text not null default '',updated_at timestamptz not null default now(),
+ unique(unit_id,id),unique(campaign_id,contact_id),
+ foreign key(unit_id,campaign_id) references app_sdr_campaigns(unit_id,id));
+ create unique index if not exists app_sdr_member_active_phone on app_sdr_members(unit_id,phone) where state<>'closed';
+ create table if not exists app_sdr_suppressions(
+ unit_id uuid not null references app_units(id),phone text not null,reason text not null,
+ created_by uuid references app_users(id),created_at timestamptz not null default now(),primary key(unit_id,phone));
+ create table if not exists app_sdr_memory_events(
+ id uuid primary key default gen_random_uuid(),unit_id uuid not null,member_id uuid not null,request_id uuid not null,
+ kind text not null check(kind in ('note','interaction')),body text not null,outcome text,followup_hours integer,
+ actor_id uuid references app_users(id),created_at timestamptz not null default now(),
+ unique(member_id,request_id),foreign key(unit_id,member_id) references app_sdr_members(unit_id,id));
+ create table if not exists app_sdr_jobs(
+ id uuid primary key default gen_random_uuid(),unit_id uuid not null,member_id uuid not null,
+ kind text not null check(kind in ('activation','followup')),state text not null default 'queued' check(state in ('queued','review','done','cancelled')),
+ due_at timestamptz not null,review_at timestamptz,completed_at timestamptz,reason text,
+ created_at timestamptz not null default now(),foreign key(unit_id,member_id) references app_sdr_members(unit_id,id));
+ create unique index if not exists app_sdr_one_open_job on app_sdr_jobs(member_id) where state in ('queued','review');
+ create index if not exists app_sdr_jobs_due on app_sdr_jobs(unit_id,due_at,id) where state='queued';
+ create index if not exists app_sdr_memory_member on app_sdr_memory_events(unit_id,member_id,created_at desc);
+ `);
+ })().catch(e=>{schema=null;throw e});
+}
+async function unitLock(c:PoolClient,unit:string){
+ await c.query("select pg_advisory_xact_lock(hashtext($1))",["sdr-operations:"+unit]);
+}
+async function requireUnlocked(c:PoolClient){
+ const r=await c.query("select value from app_system_settings where key='system_locked' for share");
+ if(r.rows[0]?.value!=="false")throw new SdrError("Sistema temporariamente restrito. A fila permanece suspensa.",423);
+}
+async function campaign(c:PoolClient,unit:string,id:string){
+ const r=await c.query(`select p.*,l.attendance_id,l.course_id,l.status list_status,v.max_followups,v.version,
+ (a.status='active' and co.status='active' and a.course_id=l.course_id and a.class_date >= (now() at time zone 'America/Sao_Paulo')::date) class_available
+ from app_sdr_campaigns p join app_sdr_lists l on l.id=p.list_id and l.unit_id=p.unit_id
+ join app_sdr_agent_versions v on v.id=p.agent_version_id and v.unit_id=p.unit_id
+ join app_course_attendances a on a.id=l.attendance_id and a.unit_id=l.unit_id
+ join app_courses co on co.id=l.course_id and co.unit_id=l.unit_id
+ where p.unit_id=$1 and p.id=$2 for update of p`,[unit,id]);
+ if(!r.rowCount)throw new SdrError("Campanha não encontrada.",404);
+ return r.rows[0];
+}
+async function contact(c:PoolClient,unit:string,list:string,id:string){
+ const r=await c.query("select * from app_sdr_list_contacts where unit_id=$1 and list_id=$2 and id=$3 for update",[unit,list,id]);
+ if(!r.rowCount)throw new SdrError("Contato não encontrado nesta lista.",404);
+ return r.rows[0];
+}
+async function member(c:PoolClient,unit:string,campaignId:string,contactId:string){
+ const r=await c.query("select * from app_sdr_members where unit_id=$1 and campaign_id=$2 and contact_id=$3 for update",[unit,campaignId,contactId]);
+ if(!r.rowCount)throw new SdrError("Contato ainda não revisado.",409);
+ return r.rows[0];
+}
+async function liveEligibility(c:PoolClient,unit:string,phone:string){
+ if(canonicalSdrPhone(phone)!==phone)return "invalid";
+ if((await c.query("select 1 from app_sdr_suppressions where unit_id=$1 and phone=$2",[unit,phone])).rowCount)return "suppressed";
+ const r=await c.query<{id:string;stage:string;assigned:boolean}>(`select id,stage,(created_by is not null and not shared_queue) assigned from app_leads
+ where unit_id=$1 and (regexp_replace(phone,'[^0-9]','','g') in ($2,$3) or regexp_replace(coalesce(phone2,''),'[^0-9]','','g') in ($2,$3)) for share`,[unit,phone,phone.slice(2)]);
+ const classified=classifySdrMatch(r.rows);
+ return classified.state==="excluded"?classified.reason:null;
+}
+async function setState(c:PoolClient,unit:string,m:{id:string;contact_id:string},state:string,reason:string){
+ await c.query("update app_sdr_members set state=$3,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id,state]);
+ await c.query("update app_sdr_list_contacts set state=$3,reason=$4 where unit_id=$1 and id=$2",[unit,m.contact_id,state,reason]);
+}
+async function cancelJobs(c:PoolClient,unit:string,memberId:string,reason:string){
+ await c.query("update app_sdr_jobs set state='cancelled',reason=$3,completed_at=now() where unit_id=$1 and member_id=$2 and state in ('queued','review')",[unit,memberId,reason]);
+}
+export async function getSdrOperations(unit:string,campaignId:string|null,page:number){
+ await ensureSdrOperations();
+ if(!campaignId){
+ const [campaigns,lists,lock]=await Promise.all([
+ queryDb(`select p.id,p.status,p.list_id,l.name,l.goal,v.version,a.class_date::text,c.name course_name,
+ count(m.id)::int approved,count(m.id) filter(where m.state='closed')::int closed,
+ (select count(*)::int from app_sdr_jobs j join app_sdr_members x on x.id=j.member_id and x.unit_id=j.unit_id where x.campaign_id=p.id and j.unit_id=p.unit_id and j.state='queued') queued,
+ (select count(*)::int from app_sdr_jobs j join app_sdr_members x on x.id=j.member_id and x.unit_id=j.unit_id where x.campaign_id=p.id and j.unit_id=p.unit_id and j.state='review') review
+ from app_sdr_campaigns p join app_sdr_lists l on l.id=p.list_id and l.unit_id=p.unit_id
+ join app_sdr_agent_versions v on v.id=p.agent_version_id and v.unit_id=p.unit_id
+ join app_course_attendances a on a.id=l.attendance_id and a.unit_id=l.unit_id join app_courses c on c.id=l.course_id and c.unit_id=l.unit_id
+ left join app_sdr_members m on m.campaign_id=p.id and m.unit_id=p.unit_id where p.unit_id=$1
+ group by p.id,l.name,l.goal,v.version,a.class_date,c.name order by p.created_at desc limit 100`,[unit]),
+ queryDb(`select l.id,l.name,c.name course_name,a.class_date::text from app_sdr_lists l
+ join app_course_attendances a on a.id=l.attendance_id and a.unit_id=l.unit_id join app_courses c on c.id=l.course_id and c.unit_id=l.unit_id
+ where l.unit_id=$1 and l.status='draft' and a.status='active' and c.status='active' and a.course_id=l.course_id
+ and a.class_date >= (now() at time zone 'America/Sao_Paulo')::date
+ and not exists(select 1 from app_sdr_campaigns p where p.unit_id=l.unit_id and p.list_id=l.id)
+ order by l.created_at desc limit 100`,[unit]),
+ queryDb("select value from app_system_settings where key='system_locked'")]);
+ return {campaigns:campaigns.rows,lists:lists.rows,systemLocked:lock.rows[0]?.value!=="false",dispatchEnabled:false};
+ }
+ const p=await queryDb("select id,list_id,status from app_sdr_campaigns where unit_id=$1 and id=$2",[unit,campaignId]);
+ if(!p.rowCount)throw new SdrError("Campanha não encontrada.",404);
+ const [rows,total,jobs]=await Promise.all([
+ queryDb(`select x.id,x.full_name,x.phone,x.state,x.reason,m.id member_id,m.state member_state,m.summary,
+ s.phone is not null suppressed,exists(select 1 from app_sdr_jobs j where j.unit_id=x.unit_id and j.member_id=m.id and j.state='review') job_in_review,coalesce(e.items,'[]'::jsonb) events
+ from app_sdr_list_contacts x left join app_sdr_members m on m.contact_id=x.id and m.campaign_id=$2 and m.unit_id=x.unit_id
+ left join app_sdr_suppressions s on s.unit_id=x.unit_id and s.phone=x.phone
+ left join lateral (select jsonb_agg(to_jsonb(ev) order by ev.created_at desc) items from
+ (select kind,body,outcome,created_at from app_sdr_memory_events where unit_id=x.unit_id and member_id=m.id order by created_at desc,id limit 5) ev) e on true
+ where x.unit_id=$1 and x.list_id=$3 order by x.source_row,x.id limit 30 offset $4`,[unit,campaignId,p.rows[0].list_id,(page-1)*30]),
+ queryDb("select count(*)::int count from app_sdr_list_contacts where unit_id=$1 and list_id=$2",[unit,p.rows[0].list_id]),
+ queryDb(`select j.id,j.kind,j.state,j.due_at,j.reason,x.full_name,x.id contact_id from app_sdr_jobs j
+ join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id join app_sdr_list_contacts x on x.id=m.contact_id and x.unit_id=m.unit_id
+ where j.unit_id=$1 and m.campaign_id=$2 order by case when j.state in ('queued','review') then 0 else 1 end,j.due_at,j.id limit 100`,[unit,campaignId])]);
+ return {campaign:p.rows[0],contacts:rows.rows,total:total.rows[0].count,page,jobs:jobs.rows,dispatchEnabled:false};
+}
+export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperation){
+ await ensureSdrOperations();
+ return withTransaction(async c=>{
+ await unitLock(c,unit);
+ if(op.action==="create"){
+ const existing=await c.query("select id from app_sdr_campaigns where unit_id=$1 and list_id=$2",[unit,op.listId]);if(existing.rowCount)return {id:existing.rows[0].id,replayed:true};
+ const r=await c.query(`insert into app_sdr_campaigns(unit_id,list_id,agent_version_id,created_by)
+ select l.unit_id,l.id,v.id,$3 from app_sdr_lists l
+ join app_sdr_agent_versions v on v.unit_id=l.unit_id and v.status='published'
+ join app_course_attendances a on a.id=l.attendance_id and a.unit_id=l.unit_id join app_courses co on co.id=l.course_id and co.unit_id=l.unit_id
+ where l.unit_id=$1 and l.id=$2 and l.status='draft' and a.status='active' and co.status='active' and a.course_id=l.course_id
+ and a.class_date >= (now() at time zone 'America/Sao_Paulo')::date returning id`,[unit,op.listId,actor]);
+ if(!r.rowCount)throw new SdrError("Lista válida e agente publicado são obrigatórios.",400);
+ return {id:r.rows[0].id,replayed:false};
+ }
+ const p=await campaign(c,unit,op.campaignId);
+ if(op.action==="plan"||op.action==="pause"||op.action==="close"){
+ if(p.status==="closed")throw new SdrError("Campanha encerrada.",409);
+ if(op.action==="plan"){await requireUnlocked(c);if(!p.class_available||p.list_status!=="draft")throw new SdrError("Turma ou lista indisponível.",409)}
+ const state=op.action==="plan"?"planning":op.action==="pause"?"paused":"closed";
+ await c.query("update app_sdr_campaigns set status=$3,updated_at=now() where unit_id=$1 and id=$2",[unit,p.id,state]);
+ if(state==="closed"){
+ await c.query("update app_sdr_jobs j set state='cancelled',reason='campaign_closed',completed_at=now() from app_sdr_members m where m.unit_id=$1 and m.campaign_id=$2 and j.unit_id=m.unit_id and j.member_id=m.id and j.state in ('queued','review')",[unit,p.id]);
+ await c.query("update app_sdr_list_contacts x set state='closed',reason='campaign_closed' from app_sdr_members m where m.unit_id=$1 and m.campaign_id=$2 and m.state<>'closed' and x.unit_id=m.unit_id and x.id=m.contact_id",[unit,p.id]);
+ await c.query("update app_sdr_members set state='closed',updated_at=now() where unit_id=$1 and campaign_id=$2 and state<>'closed'",[unit,p.id]);
+ }
+ return {status:state};
+ }
+ if(op.action==="tick"){
+ await requireUnlocked(c);
+ if(p.status!=="planning")throw new SdrError("Campanha não está em planejamento ativo.",409);
+ // Internal review jobs only. Claim, check and finish in one transaction; no external side effects.
+ const r=await c.query(`select j.id job_id,m.id,m.contact_id,m.phone,m.state from app_sdr_jobs j
+ join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
+ where j.unit_id=$1 and m.campaign_id=$2 and j.state='queued' and j.due_at<=now()
+ order by j.due_at,j.id limit 25 for update of j,m skip locked`,[unit,p.id]);
+ let prepared=0,cancelled=0;
+ for(const m of r.rows){
+ const reason=!p.class_available||p.list_status!=="draft"?"class_unavailable":m.state==="closed"||m.state==="qualified"?"inactive_member":await liveEligibility(c,unit,m.phone);
+ if(reason){await cancelJobs(c,unit,m.id,reason);await setState(c,unit,m,"closed",reason);cancelled++}
+ else{await c.query("update app_sdr_jobs set state='review',review_at=now() where id=$1 and unit_id=$2 and state='queued'",[m.job_id,unit]);prepared++}
+ }
+ return {prepared,cancelled,dispatchEnabled:false};
+ }
+ const x=await contact(c,unit,p.list_id,op.contactId);
+ if(op.action==="suppress"){
+ await c.query("insert into app_sdr_suppressions(unit_id,phone,reason,created_by) values($1,$2,$3,$4) on conflict(unit_id,phone) do nothing",[unit,x.phone,op.reason,actor]);
+ const ms=await c.query("select id,contact_id from app_sdr_members where unit_id=$1 and phone=$2 and state<>'closed' for update",[unit,x.phone]);
+ for(const m of ms.rows){await cancelJobs(c,unit,m.id,"suppressed");await setState(c,unit,m,"closed","suppressed")}
+ await c.query("update app_sdr_list_contacts set state='excluded',reason='suppressed' where unit_id=$1 and phone=$2 and state in ('review','excluded')",[unit,x.phone]);
+ return {suppressed:true};
+ }
+ if(p.status==="closed")throw new SdrError("Campanha encerrada.",409);
+ if(op.action==="approve"){
+ if(!p.class_available||p.list_status!=="draft")throw new SdrError("Turma ou lista indisponível.",409);
+ const prior=await c.query("select id,state from app_sdr_members where unit_id=$1 and campaign_id=$2 and contact_id=$3",[unit,p.id,x.id]);
+ if(prior.rowCount)return {id:prior.rows[0].id,replayed:true};
+ if(x.state!=="review")throw new SdrError("Contato não está elegível para revisão.",409);
+ const denied=await liveEligibility(c,unit,x.phone);if(denied)throw new SdrError("Contato não elegível: "+denied,409);
+ if((await c.query("select 1 from app_sdr_members where unit_id=$1 and phone=$2 and state<>'closed'",[unit,x.phone])).rowCount)throw new SdrError("Contato já vinculado a outra campanha.",409);
+ const r=await c.query("insert into app_sdr_members(unit_id,campaign_id,contact_id,phone,permission_ref,approved_by) values($1,$2,$3,$4,$5,$6) returning id",[unit,p.id,x.id,x.phone,op.permissionRef,actor]);
+ const m={id:r.rows[0].id,contact_id:x.id};
+ await setState(c,unit,m,"ready","reviewed_permission");
+ await c.query("insert into app_sdr_jobs(unit_id,member_id,kind,due_at) values($1,$2,'activation',now())",[unit,m.id]);
+ return {id:m.id,replayed:false};
+ }
+ const m=await member(c,unit,p.id,x.id);
+ const prior=await c.query("select kind,body,outcome,followup_hours from app_sdr_memory_events where member_id=$1 and request_id=$2",[m.id,op.requestId]);
+ if(prior.rowCount){
+ const e=prior.rows[0];if(e.kind!==(op.action==="note"?"note":"interaction")||e.body!==op.note||e.outcome!==(op.action==="record"?op.outcome:null)||e.followup_hours!==(op.action==="record"?op.followupHours:null))throw new SdrError("Solicitação já utilizada com dados diferentes.",409);
+ return {replayed:true};
+ }
+ if(op.action==="note"){
+ await c.query("insert into app_sdr_memory_events(unit_id,member_id,request_id,kind,body,actor_id) values($1,$2,$3,'note',$4,$5)",[unit,m.id,op.requestId,op.note,actor]);
+ await c.query("update app_sdr_members set summary=$3,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id,op.note]);return {saved:true};
+ }
+ await requireUnlocked(c);
+ if(p.status!=="planning"||m.state==="closed"||m.state==="qualified"||!p.class_available||p.list_status!=="draft")throw new SdrError("Atendimento indisponível nesta campanha.",409);
+ if(await liveEligibility(c,unit,m.phone))throw new SdrError("Contato deixou de ser elegível. Revise ou encerre.",409);
+ const job=await c.query("select id,kind from app_sdr_jobs where unit_id=$1 and member_id=$2 and state='review' for update",[unit,m.id]);
+ if(!job.rowCount)throw new SdrError("Prepare um item vencido antes de registrar o atendimento.",409);
+ const n=await c.query("select count(*)::int n from app_sdr_jobs where unit_id=$1 and member_id=$2 and kind='followup'",[unit,m.id]);
+ if(!mayScheduleFollowup({outcome:op.outcome,scheduled:n.rows[0].n,max:p.max_followups,hours:op.followupHours}))throw new SdrError("Retorno incompatível ou limite de follow-ups atingido.",409);
+ if(op.followupHours!==null){
+ const due=await c.query(`select ((now()+make_interval(hours=>$1::int)) at time zone 'America/Sao_Paulo')::date<=class_date valid from app_course_attendances where id=$2 and unit_id=$3`,[op.followupHours,p.attendance_id,unit]);
+ if(!due.rows[0]?.valid)throw new SdrError("Retorno após a data da turma.",409);
+ }
+ await c.query("insert into app_sdr_memory_events(unit_id,member_id,request_id,kind,body,outcome,followup_hours,actor_id) values($1,$2,$3,'interaction',$4,$5,$6,$7)",[unit,m.id,op.requestId,op.note,op.outcome,op.followupHours,actor]);
+ await c.query("update app_sdr_jobs set state='done',completed_at=now(),reason='manual_record' where unit_id=$1 and id=$2",[unit,job.rows[0].id]);
+ await setState(c,unit,m,nextOperationalState(op.outcome,op.followupHours),"manual_record");
+ await c.query("update app_sdr_members set summary=$3,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id,op.note]);
+ if(op.followupHours!==null)await c.query("insert into app_sdr_jobs(unit_id,member_id,kind,due_at) values($1,$2,'followup',now()+make_interval(hours=>$3::int))",[unit,m.id,op.followupHours]);
+ return {saved:true,dispatchEnabled:false};
+ });
+}

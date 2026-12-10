@@ -32,3 +32,10 @@
 - Laboratório fictício isolado do CRM e dos contatos reais: sessão vinculada ao autor e à versão de agente, memória/resumo e histórico persistentes, referências de fontes, idempotência e reserva de turno concorrente.
 - Modelo configurável pelo servidor (STAR_SDR_MODEL, padrão gpt-4.1-mini); chamadas com store:false; recusas e solicitação humana tratadas deterministicamente. Decisões de follow-up/transferência são propostas, não ações.
 - Adaptados os conceitos de preview sem efeitos, versionamento e recuperação de conhecimento da Growup, sem transplantar seu runtime Supabase. Ainda faltam memória operacional por contato real, RAG vetorial, canal oficial e worker.
+
+### Entrega incremental de operações
+- Campanha por lista/turma e versão publicada do agente, planejamento ativo/pausa/encerramento.
+- Revisão individual com referência de permissão informada pelo operador (não valida a autenticidade da evidência). Exclusividade de telefone por unidade entre campanhas não encerradas, supressão persistente na unidade, revalidação do CRM e turma antes da preparação.
+- Fila PostgreSQL de ativação e follow-up: tarefas agendadas, em revisão, registradas ou canceladas. Processamento manual de até 25 tarefas vencidas em transação atômica, sem chamada externa; idempotência nos registros de interação.
+- Memória operacional: histórico de anotações e interações registradas pelo operador, resumo e situação do contato. Retornos limitados pela versão do agente e pela data da turma.
+- Bloqueador geral suspende preparação de tarefas e registro de atendimentos, inclusive para a conta proprietária. Encerramento e supressão cancelam pendências. Sem envio de mensagens, transferência real ao CRM, agendador autônomo ou conexão WhatsApp nesta entrega.
