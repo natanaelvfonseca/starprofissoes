@@ -7,7 +7,8 @@ test("login consulta estado público sem credenciais e mantém o formulário adm
  assert.match(login,/fetch\("\/api\/auth\/access-status"/);
  assert.match(login,/credentials: "omit", cache: "no-store"/);
  assert.match(login,/systemLocked === true/);
- assert.match(login,/Acesso ao sistema bloqueado/);
+ assert.match(login,/Sistema temporariamente restrito/);
+ assert.doesNotMatch(login,/bloqueado pela administração|Apenas o acesso administrativo/);
  assert.match(login,/onSubmit=\{handleSubmit\}/);
 });
 test("consulta pública retorna somente o estado, sem dados de usuários ou mutação",()=>{

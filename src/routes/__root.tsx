@@ -178,8 +178,8 @@ function AuthenticatedShell() {
           <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-primary/10 text-primary">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
           </div>
-          <h1 className="text-xl font-bold">Acesso ao sistema bloqueado</h1>
-          <p className="mt-3 text-sm text-muted-foreground">O acesso foi temporariamente bloqueado pela administração. Entre em contato com o responsável pelo sistema para obter suporte.</p>
+          <h1 className="text-xl font-bold">Sistema temporariamente restrito</h1>
+          <p className="mt-3 text-sm text-muted-foreground">O acesso ao sistema está temporariamente restrito.</p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <button type="button" className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" onClick={() => void refreshSession()}>Verificar acesso</button>
             <button type="button" className="rounded-lg border px-4 py-2 text-sm font-medium" onClick={() => void logout()}>Sair</button>

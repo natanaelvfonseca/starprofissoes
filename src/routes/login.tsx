@@ -118,9 +118,9 @@ function LoginPage() {
               <Lock className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-destructive">Acesso ao sistema bloqueado</h3>
+              <h3 className="text-sm font-semibold text-destructive">Sistema temporariamente restrito</h3>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                O acesso está temporariamente bloqueado pela administração. Entre em contato com o responsável pelo sistema para obter suporte. Apenas o acesso administrativo autorizado permanece disponível.
+                O acesso ao sistema está temporariamente restrito.
               </p>
             </div>
           </div>
