@@ -1,0 +1,27 @@
+# SDR Star — implementação incremental
+
+## Fase 1 — Fundação e importação (branch feat/star-sdr-foundation)
+- Seletor CRM / Financeiro / SDR; acesso DEV e CEO, com bloqueador global preservado.
+- Workspace por unidade ativa, sem acesso cruzado entre unidades.
+- Listas SDR em rascunho, vinculadas a turma/curso existentes; importação CSV/TXT (até 2.000 linhas, 2 MB).
+- Normalização estrita de telefone brasileiro, deduplicação por lista, identificação de cadastros CRM ambíguos, matriculados e vinculados a responsáveis.
+- Importação idempotente por unidade e solicitação; não cria/edita lead CRM nem dispara mensagens.
+- Pipeline inicial de contagens por estado e consulta paginada de contatos; não é ainda Kanban operacional.
+- Conhecimento textual em rascunho, categorias e escopo por unidade/curso/turma.
+- Sem integração de modelos, publicação de conhecimento, canal SDR ou workers de envio nesta fase.
+
+## Fase 2 — Operação e conhecimento
+- Modelo de campanha separado da lista, elegibilidade com evidência de permissão, supressão persistente, revalidação de turma/lead e exclusividade por contato.
+- Editar/publicar versões de agente e de conhecimento, retrieval com escopo obrigatório; portar os contratos da Growup, não suas credenciais nem o banco de clientes.
+- Testar decisões de qualificação, recusa, transferência humana, preço e turma consultados no CRM; memória individual e trilha de auditoria.
+
+## Fase 3 — Atendimento e follow-up
+- Canal dedicado, integração oficial WhatsApp, templates e janela de atendimento; sem envio por padrão.
+- Inbox e worker isolados do servidor web. Adaptar Growup: lib/followup/engine.ts, enroll.ts, aplicar-inbound.ts, silence-sweep.ts e lib/agent-engine/agent/followup-turn.ts, schedule-followup.ts, search-knowledge.ts, lead-notes.ts.
+- Fila persistente com claim/lease, idempotência e reconciliação de resultado incerto. Consultar bloqueador global e pausa individual antes de cada ação. Sem autorização ou com opt-out, não enviar.
+- Handoff atômico ao CRM, preservando responsável/turma e histórico; evitar envio concorrente por humano e IA.
+
+## Fase 4 — Validação e implantação
+- Testes isolados, sem contato externo; verificar segregação de unidades, reimportação, recuperação após restart e corrida entre inbound/worker.
+- Homologação visual/autenticada, piloto autorizado e monitorado, dashboard de resultados reais e custos.
+- Publicação separada, somente Star, com rollback. Não alterar Mafra ou Growup.

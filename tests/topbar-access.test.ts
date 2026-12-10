@@ -5,11 +5,11 @@ import {
   type UserRole,
 } from "../src/lib/auth-types.ts";
 
-test("DEV visualiza somente CRM e Financeiro no topo", () => {
+test("DEV visualiza o seletor de módulos no topo", () => {
   assert.equal(canViewCrmFinancialSwitcher("DEV"), true);
 });
 
-test("CEO visualiza somente CRM e Financeiro no topo", () => {
+test("CEO visualiza o seletor de módulos no topo", () => {
   assert.equal(canViewCrmFinancialSwitcher("CEO"), true);
 });
 

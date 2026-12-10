@@ -2,6 +2,8 @@ import * as React from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Building2,
+  Bot,
+  ListChecks,
   ChartNoAxesCombined,
   ClipboardPenLine,
   ClipboardCheck,
@@ -57,6 +59,7 @@ import {
   getInitials,
   ROLE_LABELS,
 } from "@/lib/auth-types";
+import { canAccessSdr } from "@/lib/sdr";
 import { cn } from "@/lib/utils";
 
 type NavigationItem = {
@@ -77,6 +80,15 @@ type NavigationGroup = {
 };
 
 const groups: Array<NavigationGroup> = [
+  {
+    label: "SDR",
+    items: [
+      { title: "Central SDR", url: "/sdr", icon: Bot },
+      { title: "Importar leads", url: "/sdr-importar", icon: FileUp },
+      { title: "Listas e pipeline", url: "/sdr-listas", icon: ListChecks },
+      { title: "Conhecimento", url: "/sdr-conhecimento", icon: LibraryBig },
+    ],
+  },
   {
     label: "Financeiro",
     items: [
@@ -144,6 +156,7 @@ export function AppSidebar() {
   const collapsed = state === "collapsed";
   const path = useRouterState({ select: (r) => r.location.pathname });
   const financialModule = path === "/cobranca" || path.startsWith("/financeiro");
+  const sdrModule = path === "/sdr" || path.startsWith("/sdr-");
   const user = session?.user;
   const activeUnit = session?.activeUnit;
   const isActive = (url: string) => (url === "/" ? path === "/" : path === url || path.startsWith(url + "/"));
@@ -176,7 +189,7 @@ export function AppSidebar() {
   const visibleGroups = groups
     .filter(
       (group) =>
-        (financialModule ? group.label === "Financeiro" : group.label !== "Financeiro") &&
+        (sdrModule ? group.label === "SDR" && !!user && canAccessSdr(user.role) : financialModule ? group.label === "Financeiro" : group.label !== "Financeiro" && group.label !== "SDR") &&
         (group.label !== "Crescimento" || (user ? canViewGrowth(user.role) : false)) &&
         (group.label !== "Gestão" ||
           canViewManagementArea ||
@@ -203,7 +216,7 @@ export function AppSidebar() {
       ? [{ title: "Usuários", url: "/usuarios", icon: UsersRound }]
       : []),
   ];
-  const navGroups = !financialModule && administrationItems.length
+  const navGroups = !financialModule && !sdrModule && administrationItems.length
     ? [...visibleGroups, { label: "Administração", items: administrationItems }]
     : visibleGroups;
 

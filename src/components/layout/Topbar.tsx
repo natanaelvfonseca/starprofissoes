@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Bell,
+  Bot,
   CheckCircle2,
   Clock3,
   CreditCard,
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useAuth } from "@/lib/auth";
+import { canAccessSdr } from "@/lib/sdr";
 import { canViewCrmFinancialSwitcher } from "@/lib/auth-types";
 import type { CrmLeadTask } from "@/lib/crm-task-types";
 import type { WhatsappInterventionNotification } from "@/lib/whatsapp-supervision-types";
@@ -60,7 +62,8 @@ export function Topbar() {
   const { session } = useAuth();
   const path = useRouterState({ select: (routerState) => routerState.location.pathname });
   const isFinancial = path === "/cobranca" || path.startsWith("/financeiro");
-  const isCrm = !isFinancial;
+  const isSdr = path === "/sdr" || path.startsWith("/sdr-");
+  const isCrm = !isFinancial && !isSdr;
   const canShowCrmFinancial = session ? canViewCrmFinancialSwitcher(session.user.role) : false;
   const [notifications, setNotifications] = React.useState<Array<CrmLeadTask>>([]);
   const [whatsappNotifications, setWhatsappNotifications] = React.useState<
@@ -277,7 +280,11 @@ export function Topbar() {
                 <span className="hidden sm:inline">Financeiro</span>
               </Link>
             </Button>
-
+            {session && canAccessSdr(session.user.role) && (
+              <Button asChild size="sm" variant={isSdr ? "default" : "ghost"} className={cn("rounded-lg px-2.5 sm:px-3", isSdr && "bg-gradient-primary")}>
+                <Link to="/sdr" aria-label="SDR"><Bot className="h-4 w-4"/><span className="hidden sm:inline">SDR</span></Link>
+              </Button>
+            )}
           </div>
         ) : null}
         <Popover>
