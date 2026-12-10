@@ -44,6 +44,7 @@ import { Route as LeadsIdRouteImport } from './routes/leads.$id'
 import { Route as ApiAdminUnitsRouteImport } from './routes/api/admin/units'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
 import { Route as ApiAtendimentosMidiaRouteImport } from './routes/api/atendimentos.midia'
+import { Route as ApiAuthAccessStatusRouteImport } from './routes/api/auth/access-status'
 import { Route as ApiAuthLoginRouteImport } from './routes/api/auth/login'
 import { Route as ApiAuthLogoutRouteImport } from './routes/api/auth/logout'
 import { Route as ApiAuthSessionRouteImport } from './routes/api/auth/session'
@@ -278,6 +279,11 @@ const ApiAdminUsersRoute = ApiAdminUsersRouteImport.update({
 const ApiAtendimentosMidiaRoute = ApiAtendimentosMidiaRouteImport.update({
   id: '/api/atendimentos/midia',
   path: '/api/atendimentos/midia',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthAccessStatusRoute = ApiAuthAccessStatusRouteImport.update({
+  id: '/api/auth/access-status',
+  path: '/api/auth/access-status',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAuthLoginRoute = ApiAuthLoginRouteImport.update({
@@ -634,6 +640,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/units': typeof ApiAdminUnitsRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/atendimentos/midia': typeof ApiAtendimentosMidiaRoute
+  '/api/auth/access-status': typeof ApiAuthAccessStatusRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/session': typeof ApiAuthSessionRoute
@@ -731,6 +738,7 @@ export interface FileRoutesByTo {
   '/api/admin/units': typeof ApiAdminUnitsRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/atendimentos/midia': typeof ApiAtendimentosMidiaRoute
+  '/api/auth/access-status': typeof ApiAuthAccessStatusRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/session': typeof ApiAuthSessionRoute
@@ -829,6 +837,7 @@ export interface FileRoutesById {
   '/api/admin/units': typeof ApiAdminUnitsRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/atendimentos/midia': typeof ApiAtendimentosMidiaRoute
+  '/api/auth/access-status': typeof ApiAuthAccessStatusRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/session': typeof ApiAuthSessionRoute
@@ -928,6 +937,7 @@ export interface FileRouteTypes {
     | '/api/admin/units'
     | '/api/admin/users'
     | '/api/atendimentos/midia'
+    | '/api/auth/access-status'
     | '/api/auth/login'
     | '/api/auth/logout'
     | '/api/auth/session'
@@ -1025,6 +1035,7 @@ export interface FileRouteTypes {
     | '/api/admin/units'
     | '/api/admin/users'
     | '/api/atendimentos/midia'
+    | '/api/auth/access-status'
     | '/api/auth/login'
     | '/api/auth/logout'
     | '/api/auth/session'
@@ -1122,6 +1133,7 @@ export interface FileRouteTypes {
     | '/api/admin/units'
     | '/api/admin/users'
     | '/api/atendimentos/midia'
+    | '/api/auth/access-status'
     | '/api/auth/login'
     | '/api/auth/logout'
     | '/api/auth/session'
@@ -1217,6 +1229,7 @@ export interface RootRouteChildren {
   ApiAdminUnitsRoute: typeof ApiAdminUnitsRoute
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
   ApiAtendimentosMidiaRoute: typeof ApiAtendimentosMidiaRoute
+  ApiAuthAccessStatusRoute: typeof ApiAuthAccessStatusRoute
   ApiAuthLoginRoute: typeof ApiAuthLoginRoute
   ApiAuthLogoutRoute: typeof ApiAuthLogoutRoute
   ApiAuthSessionRoute: typeof ApiAuthSessionRoute
@@ -1510,6 +1523,13 @@ declare module '@tanstack/react-router' {
       path: '/api/atendimentos/midia'
       fullPath: '/api/atendimentos/midia'
       preLoaderRoute: typeof ApiAtendimentosMidiaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/access-status': {
+      id: '/api/auth/access-status'
+      path: '/api/auth/access-status'
+      fullPath: '/api/auth/access-status'
+      preLoaderRoute: typeof ApiAuthAccessStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/auth/login': {
@@ -2116,6 +2136,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminUnitsRoute: ApiAdminUnitsRoute,
   ApiAdminUsersRoute: ApiAdminUsersRoute,
   ApiAtendimentosMidiaRoute: ApiAtendimentosMidiaRoute,
+  ApiAuthAccessStatusRoute: ApiAuthAccessStatusRoute,
   ApiAuthLoginRoute: ApiAuthLoginRoute,
   ApiAuthLogoutRoute: ApiAuthLogoutRoute,
   ApiAuthSessionRoute: ApiAuthSessionRoute,

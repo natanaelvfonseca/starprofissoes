@@ -49,7 +49,7 @@ export async function getSystemSettings(): Promise<SystemSettings> {
   );
 
   return {
-    systemLocked: result.rows[0]?.value === "true",
+    systemLocked: result.rows[0]?.value !== "false",
   };
 }
 

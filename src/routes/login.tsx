@@ -17,6 +17,38 @@ function LoginPage() {
   const [showPassword, setShowPassword] = React.useState(false);
   const [error, setError] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+  const [systemLocked, setSystemLocked] = React.useState<boolean | null>(null);
+
+  React.useEffect(() => {
+    const controller = new AbortController();
+    let busy = false;
+    const check = async () => {
+      if (busy || document.visibilityState === "hidden") return;
+      busy = true;
+      try {
+        const response = await fetch("/api/auth/access-status", {
+          credentials: "omit", cache: "no-store", signal: controller.signal,
+          headers: { Accept: "application/json" },
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!controller.signal.aborted && typeof data.systemLocked === "boolean") {
+          setSystemLocked(data.systemLocked);
+        }
+      } catch { /* Preserve the last known notice; server authorization is authoritative. */ }
+      finally { busy = false; }
+    };
+    void check();
+    const timer = window.setInterval(check, 10000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
+  }, []);
 
   React.useEffect(() => {
     let active = true;
@@ -79,6 +111,20 @@ function LoginPage() {
           </div>
           <h2 className="text-2xl font-bold">Fazer Login</h2>
         </div>
+
+        {systemLocked === true && (
+          <div role="status" className="mb-6 flex items-start gap-3 rounded-xl border border-destructive/25 bg-destructive/5 p-4">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-destructive/10 text-destructive">
+              <Lock className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-destructive">Acesso ao sistema bloqueado</h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                O acesso está temporariamente bloqueado pela administração. Entre em contato com o responsável pelo sistema para obter suporte. Apenas o acesso administrativo autorizado permanece disponível.
+              </p>
+            </div>
+          </div>
+        )}
 
         <div className="space-y-4">
           <div className="space-y-2">
