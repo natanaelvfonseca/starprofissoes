@@ -22,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { useAuth } from "@/lib/auth";
-import { getInitials, isDevRole } from "@/lib/auth-types";
+import { getInitials, canManageSystemLock } from "@/lib/auth-types";
 import {
   consumeDeferredInstallPrompt,
   getDeferredInstallPrompt,
@@ -73,7 +73,7 @@ function ProfilePage() {
     confirmPassword: "",
   });
   const user = session?.user;
-  const canManageSystemLock = Boolean(user && isDevRole(user.role));
+  const canManageLock = canManageSystemLock(user);
   const userId = user?.id;
   const userName = user?.name;
   const userEmail = user?.email;
@@ -96,7 +96,7 @@ function ProfilePage() {
   }, [userId, userName, userEmail, userAvatarUrl]);
 
   React.useEffect(() => {
-    if (!canManageSystemLock) {
+    if (!canManageLock) {
       return;
     }
 
@@ -117,7 +117,7 @@ function ProfilePage() {
     return () => {
       cancelled = true;
     };
-  }, [canManageSystemLock]);
+  }, [canManageLock]);
 
   React.useEffect(() => {
     setAppInstalled(isInstalledAsApp());
@@ -369,7 +369,7 @@ function ProfilePage() {
             </CardContent>
           </Card>
 
-          {canManageSystemLock ? (
+          {canManageLock ? (
             <Card className="shadow-card">
               <CardHeader className="flex-row items-center gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -387,8 +387,7 @@ function ProfilePage() {
                     {systemLocked === null ? "Estado não confirmado" : systemLocked ? "Sistema bloqueado" : "Sistema liberado"}
                   </div>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    Quando bloqueado, todos os usuários que não são Dev veem o aviso de área
-                    bloqueada e o contato com suporte.
+                    Quando bloqueado, somente a conta administrativa natanaelfonseca@gmail.com mantém acesso. Todos os outros usuários veem o aviso de bloqueio.
                   </p>
                 </div>
                 <Button

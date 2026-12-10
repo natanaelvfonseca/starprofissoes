@@ -1,3 +1,4 @@
+import { canManageSystemLock } from "@/lib/auth-types";
 import * as React from "react";
 import {
   Outlet,
@@ -169,7 +170,7 @@ function AuthenticatedShell() {
     return null;
   }
 
-  if (session.user.role !== "DEV" && session.systemLocked !== false) {
+  if (!canManageSystemLock(session.user) && session.systemLocked !== false) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="w-full max-w-md rounded-2xl border bg-card p-8 text-center shadow-card" role="alert">

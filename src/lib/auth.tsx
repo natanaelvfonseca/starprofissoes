@@ -1,6 +1,6 @@
 import * as React from "react";
 import { isUnauthenticatedError, loadAuthSession } from "@/lib/auth-request";
-import type { AuthSession } from "@/lib/auth-types";
+import { canManageSystemLock, type AuthSession } from "@/lib/auth-types";
 
 type AuthContextValue = {
   session: AuthSession | null;
@@ -58,7 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Recheck access for existing sessions without refreshing all CRM data or
   // updating the session row on every poll. Never overlap requests.
-  const monitoredUserId = session?.user.role !== "DEV" ? session?.user.id : undefined;
+  const monitoredUserId = !canManageSystemLock(session?.user) ? session?.user.id : undefined;
   React.useEffect(() => {
     if (!monitoredUserId) return;
     const controller = new AbortController();

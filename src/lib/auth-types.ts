@@ -67,6 +67,11 @@ export function isMasterRole(role: UserRole) {
   return role === "DEV" || role === "CVO";
 }
 
+// The system lock has exactly one administrative exception.
+export function canManageSystemLock(user: { role: UserRole; email: string } | null | undefined) {
+  return user?.role === "DEV" && user.email.trim().toLowerCase() === "natanaelfonseca@gmail.com";
+}
+
 export function isDevRole(role: UserRole) {
   return role === "DEV";
 }

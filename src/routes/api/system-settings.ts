@@ -1,6 +1,6 @@
 import { isSameOriginMutation } from "@/lib/request-security";
 import { createFileRoute } from "@tanstack/react-router";
-import { isDevRole } from "@/lib/auth-types";
+import { canManageSystemLock } from "@/lib/auth-types";
 import { getSessionFromRequest, getSystemAccessFromRequest } from "@/lib/server/auth";
 import { saveSystemLocked } from "@/lib/server/system-settings";
 
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/api/system-settings")({
           return Response.json({ ok: false, error: "Não autenticado." }, { status: 401 });
         }
 
-        if (!isDevRole(session.user.role) || !isSameOriginMutation(request)) {
+        if (!canManageSystemLock(session.user) || !isSameOriginMutation(request)) {
           return Response.json({ ok: false, error: "Acesso negado." }, { status: 403 });
         }
 

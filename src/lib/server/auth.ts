@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import type { QueryResultRow } from "pg";
 import {
   canCreateUnits,
+  canManageSystemLock,
   canRegisterUsers,
   getAssignableRoles,
   isExecutiveRole,
@@ -386,7 +387,7 @@ export async function getSystemAccessFromRequest(request: Request) {
 
 export async function getSessionFromRequest(request: Request, options: { allowLocked?: boolean } = {}): Promise<AuthSession | null> {
   const row = await readSessionRow(request);
-  if (!row || (row.system_locked && row.role !== "DEV" && !options.allowLocked)) {
+  if (!row || (row.system_locked && !canManageSystemLock(row) && !options.allowLocked)) {
     return null;
   }
 
