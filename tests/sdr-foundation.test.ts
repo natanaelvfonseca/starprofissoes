@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {canAccessSdr,canonicalSdrPhone,prepareSdrRows,classifySdrMatch} from "../src/lib/sdr.ts";
 import {parseDelimited} from "../src/lib/sdr-csv.ts";
-test("SDR segue permissões dos módulos principais",()=>{
- assert.equal(canAccessSdr("DEV"),true);assert.equal(canAccessSdr("CEO"),true);
- for(const role of ["CONSULTOR","GERENTE","DIRETOR","MARKETING","CVO"] as const)assert.equal(canAccessSdr(role),false);
+test("SDR permite somente DEV, CEO, Diretor, Marketing e Gerente",()=>{
+ for(const role of ["DEV","CEO","DIRETOR","MARKETING","GERENTE"] as const)assert.equal(canAccessSdr(role),true);
+ for(const role of ["CONSULTOR","CVO"] as const)assert.equal(canAccessSdr(role),false);
 });
 test("normaliza telefone brasileiro sem adivinhar dígitos",()=>{
  assert.equal(canonicalSdrPhone("(12) 99999-1234"),"5512999991234");

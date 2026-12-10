@@ -65,6 +65,7 @@ export function Topbar() {
   const isSdr = path === "/sdr" || path.startsWith("/sdr-");
   const isCrm = !isFinancial && !isSdr;
   const canShowCrmFinancial = session ? canViewCrmFinancialSwitcher(session.user.role) : false;
+  const canShowSdr = session ? canAccessSdr(session.user.role) : false;
   const [notifications, setNotifications] = React.useState<Array<CrmLeadTask>>([]);
   const [whatsappNotifications, setWhatsappNotifications] = React.useState<
     Array<WhatsappInterventionNotification>
@@ -256,7 +257,7 @@ export function Topbar() {
         <SidebarTrigger className="h-11 w-11 rounded-xl border-border/80 bg-white/90 shadow-card backdrop-blur hover:bg-accent hover:text-accent-foreground md:hidden" />
       </div>
       <div className="pointer-events-auto flex items-center gap-2">
-        {canShowCrmFinancial ? (
+        {canShowCrmFinancial || canShowSdr ? (
           <div className="flex items-center rounded-xl border border-border/80 bg-white/90 p-1 shadow-card backdrop-blur">
             <Button
               asChild
@@ -269,6 +270,7 @@ export function Topbar() {
                 <span className="hidden sm:inline">CRM</span>
               </Link>
             </Button>
+            {canShowCrmFinancial && (
             <Button
               asChild
               size="sm"
@@ -280,7 +282,8 @@ export function Topbar() {
                 <span className="hidden sm:inline">Financeiro</span>
               </Link>
             </Button>
-            {session && canAccessSdr(session.user.role) && (
+            )}
+            {canShowSdr && (
               <Button asChild size="sm" variant={isSdr ? "default" : "ghost"} className={cn("rounded-lg px-2.5 sm:px-3", isSdr && "bg-gradient-primary")}>
                 <Link to="/sdr" aria-label="SDR"><Bot className="h-4 w-4"/><span className="hidden sm:inline">SDR</span></Link>
               </Button>

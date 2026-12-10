@@ -8,8 +8,8 @@ export const SDR_STATES=["review","excluded","ready","contacted","conversation",
 export type SdrState=(typeof SDR_STATES)[number];
 export const SDR_STATE_LABELS:Record<SdrState,string>={review:"Em revisão",excluded:"Não elegível",ready:"Aguardando ativação",contacted:"Abordados",conversation:"Em conversa",followup:"Follow-up",qualified:"Qualificados",transferred:"Transferidos",closed:"Encerrados"};
 export const SDR_REASON_LABELS:Record<string,string>={new:"Novo contato; verificar permissão",existing:"Lead existente; revisar histórico",assigned:"Responsável comercial vinculado",enrolled:"Já matriculado",ambiguous:"Mais de um cadastro correspondente",invalid:"Nome ou telefone inválido",duplicate:"Duplicado na lista"};
-// Initially restrict the new operational workspace to the roles already using the module selector.
-export function canAccessSdr(role:UserRole){return role==="DEV"||role==="CEO"}
+// SDR access is independent of the financial module.
+export function canAccessSdr(role:UserRole){return ["DEV","CEO","DIRETOR","MARKETING","GERENTE"].includes(role)}
 export function canonicalSdrPhone(value:unknown):string|null{
  if(typeof value!=="string"||!/^\+?[0-9 ().-]+$/.test(value.trim()))return null;
  const digits=value.replace(/\D/g,"");const full=digits.length===10||digits.length===11?"55"+digits:digits;
