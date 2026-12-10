@@ -71,3 +71,24 @@ export async function saveSystemLocked(systemLocked: boolean, userId: string) {
 
   return { systemLocked };
 }
+
+export async function getUnitLockSettings() {
+  const {systemLocked}=await getSystemSettings();
+  const result=await queryDb<{id:string;name:string;locked:boolean}>(`
+    select u.id,u.name,coalesce(s.value,'false')<>'false' locked
+    from app_units u left join app_system_settings s on s.key='system_locked_unit:'||u.id::text
+    where u.status='active' order by u.name
+  `);
+  return {systemLocked,units:result.rows};
+}
+export async function saveUnitLocked(unitId:string,locked:boolean,userId:string){
+  await ensureSystemSettingsSchema();
+  const r=await queryDb(`
+    insert into app_system_settings(key,value,updated_by,updated_at)
+    select 'system_locked_unit:'||id::text,$2,$3,now() from app_units where id=$1 and status='active'
+    on conflict(key) do update set value=excluded.value,updated_by=excluded.updated_by,updated_at=now()
+    returning key
+  `,[unitId,locked?"true":"false",userId]);
+  if(!r.rowCount)return null;
+  return getUnitLockSettings();
+}

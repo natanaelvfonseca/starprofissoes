@@ -49,9 +49,9 @@ export function ensureSdrOperations(){
 async function unitLock(c:PoolClient,unit:string){
  await c.query("select pg_advisory_xact_lock(hashtext($1))",["sdr-operations:"+unit]);
 }
-async function requireUnlocked(c:PoolClient){
- const r=await c.query("select value from app_system_settings where key='system_locked' for share");
- if(r.rows[0]?.value!=="false")throw new SdrError("Sistema temporariamente restrito. A fila permanece suspensa.",423);
+async function requireUnlocked(c:PoolClient,unit:string){
+ const r=await c.query("select key,value from app_system_settings where key in ('system_locked', $1) for share",["system_locked_unit:"+unit]);
+ if(r.rows.find(x=>x.key==="system_locked")?.value!=="false"||r.rows.some(x=>x.key!=="system_locked"&&x.value!=="false"))throw new SdrError("Sistema temporariamente restrito. A fila permanece suspensa.",423);
 }
 async function campaign(c:PoolClient,unit:string,id:string){
  const r=await c.query(`select p.*,l.attendance_id,l.course_id,l.status list_status,v.max_followups,v.version,
@@ -108,8 +108,8 @@ export async function getSdrOperations(unit:string,campaignId:string|null,page:n
  and a.class_date >= (now() at time zone 'America/Sao_Paulo')::date
  and not exists(select 1 from app_sdr_campaigns p where p.unit_id=l.unit_id and p.list_id=l.id)
  order by l.created_at desc limit 100`,[unit]),
- queryDb("select value from app_system_settings where key='system_locked'")]);
- return {campaigns:campaigns.rows,lists:lists.rows,systemLocked:lock.rows[0]?.value!=="false",dispatchEnabled:false};
+ queryDb("select key,value from app_system_settings where key in ('system_locked',$1)",["system_locked_unit:"+unit])]);
+ return {campaigns:campaigns.rows,lists:lists.rows,systemLocked:lock.rows.find(x=>x.key==="system_locked")?.value!=="false"||lock.rows.some(x=>x.key!=="system_locked"&&x.value!=="false"),dispatchEnabled:false};
  }
  const p=await queryDb("select id,list_id,status from app_sdr_campaigns where unit_id=$1 and id=$2",[unit,campaignId]);
  if(!p.rowCount)throw new SdrError("Campanha não encontrada.",404);
@@ -145,7 +145,7 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  const p=await campaign(c,unit,op.campaignId);
  if(op.action==="plan"||op.action==="pause"||op.action==="close"){
  if(p.status==="closed")throw new SdrError("Campanha encerrada.",409);
- if(op.action==="plan"){await requireUnlocked(c);if(!p.class_available||p.list_status!=="draft")throw new SdrError("Turma ou lista indisponível.",409)}
+ if(op.action==="plan"){await requireUnlocked(c,unit);if(!p.class_available||p.list_status!=="draft")throw new SdrError("Turma ou lista indisponível.",409)}
  const state=op.action==="plan"?"planning":op.action==="pause"?"paused":"closed";
  await c.query("update app_sdr_campaigns set status=$3,updated_at=now() where unit_id=$1 and id=$2",[unit,p.id,state]);
  if(state==="closed"){
@@ -156,7 +156,7 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  return {status:state};
  }
  if(op.action==="tick"){
- await requireUnlocked(c);
+ await requireUnlocked(c,unit);
  if(p.status!=="planning")throw new SdrError("Campanha não está em planejamento ativo.",409);
  // Internal review jobs only. Claim, check and finish in one transaction; no external side effects.
  const r=await c.query(`select j.id job_id,m.id,m.contact_id,m.phone,m.state from app_sdr_jobs j
@@ -203,7 +203,7 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  await c.query("insert into app_sdr_memory_events(unit_id,member_id,request_id,kind,body,actor_id) values($1,$2,$3,'note',$4,$5)",[unit,m.id,op.requestId,op.note,actor]);
  await c.query("update app_sdr_members set summary=$3,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id,op.note]);return {saved:true};
  }
- await requireUnlocked(c);
+ await requireUnlocked(c,unit);
  if(p.status!=="planning"||m.state==="closed"||m.state==="qualified"||!p.class_available||p.list_status!=="draft")throw new SdrError("Atendimento indisponível nesta campanha.",409);
  if(await liveEligibility(c,unit,m.phone))throw new SdrError("Contato deixou de ser elegível. Revise ou encerre.",409);
  const job=await c.query("select id,kind from app_sdr_jobs where unit_id=$1 and member_id=$2 and state='review' for update",[unit,m.id]);

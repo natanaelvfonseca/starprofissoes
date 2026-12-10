@@ -48,6 +48,7 @@ type SystemSettingsResponse = {
   error?: string;
   settings?: {
     systemLocked: boolean;
+    units?: Array<{id:string;name:string;locked:boolean}>;
   };
 };
 
@@ -61,6 +62,7 @@ function ProfilePage() {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [saving, setSaving] = React.useState(false);
   const [savingSystemSettings, setSavingSystemSettings] = React.useState(false);
+  const [unitLocks,setUnitLocks]=React.useState<Array<{id:string;name:string;locked:boolean}>>([]);
   const [systemLocked, setSystemLocked] = React.useState<boolean | null>(null);
   const [installPrompt, setInstallPrompt] = React.useState<BeforeInstallPromptEvent | null>(null);
   const [appInstalled, setAppInstalled] = React.useState(false);
@@ -110,6 +112,7 @@ function ProfilePage() {
       .then((data: SystemSettingsResponse | null) => {
         if (!cancelled && data?.settings) {
           setSystemLocked(data.settings.systemLocked);
+          setUnitLocks(data.settings.units??[]);
         }
       })
       .catch(() => undefined);
@@ -266,7 +269,7 @@ function ProfilePage() {
     });
   }
 
-  async function handleSystemLockChange(nextLocked: boolean) {
+  async function handleSystemLockChange(nextLocked: boolean,unitId?:string) {
     setSavingSystemSettings(true);
 
     try {
@@ -277,7 +280,7 @@ function ProfilePage() {
           Accept: "application/json",
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ systemLocked: nextLocked }),
+        body: JSON.stringify({ systemLocked: nextLocked, ...(unitId?{unitId}:{}) }),
       });
       const data = (await response.json().catch(() => ({}))) as SystemSettingsResponse;
 
@@ -286,7 +289,8 @@ function ProfilePage() {
       }
 
       setSystemLocked(Boolean(data.settings?.systemLocked));
-      toast.success(nextLocked ? "Sistema bloqueado para os usuários." : "Sistema liberado.");
+      setUnitLocks(data.settings?.units??[]);
+      toast.success(unitId ? (nextLocked?"Unidade restrita.":"Unidade liberada.") : (nextLocked?"Bloqueio geral ativado.":"Bloqueio geral desativado; restrições individuais preservadas."));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Falha ao atualizar o bloqueio.");
     } finally {
@@ -384,10 +388,10 @@ function ProfilePage() {
               <CardContent className="space-y-4">
                 <div className="rounded-lg border border-primary/10 bg-primary/5 p-4">
                   <div className="text-sm font-semibold">
-                    {systemLocked === null ? "Estado não confirmado" : systemLocked ? "Sistema bloqueado" : "Sistema liberado"}
+                    {systemLocked === null ? "Estado não confirmado" : systemLocked ? "Bloqueio geral ativo" : "Bloqueio geral desativado"}
                   </div>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    Quando bloqueado, somente a conta administrativa natanaelfonseca@gmail.com mantém acesso. Todos os outros usuários veem o aviso de bloqueio.
+                    O bloqueio geral se aplica a todas as unidades. As restrições individuais permanecem quando ele for desativado. Sua conta mantém acesso administrativo.
                   </p>
                 </div>
                 <Button
@@ -405,9 +409,19 @@ function ProfilePage() {
                   {savingSystemSettings
                     ? "Atualizando..."
                     : systemLocked === null ? "Consultando acesso..." : systemLocked
-                      ? "Liberar sistema"
-                      : "Bloquear sistema"}
+                      ? "Desativar bloqueio geral"
+                      : "Ativar bloqueio geral"}
                 </Button>
+                <div className="space-y-2 border-t pt-4">
+                  <p className="text-sm font-semibold">Restrições por unidade</p>
+                  {unitLocks.map(unit=>(
+                    <div key={unit.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+                      <div><p className="text-sm font-medium">{unit.name}</p><p className="text-xs text-muted-foreground">{systemLocked||unit.locked?"Restrita":"Liberada"}</p></div>
+                      <Button type="button" size="sm" variant="outline" disabled={savingSystemSettings||systemLocked!==false} onClick={()=>void handleSystemLockChange(!unit.locked,unit.id)}>{unit.locked?"Liberar unidade":"Restringir unidade"}</Button>
+                    </div>
+                  ))}
+                  {systemLocked&&<p className="text-xs text-muted-foreground">Desative o bloqueio geral para gerenciar unidades separadamente.</p>}
+                </div>
               </CardContent>
             </Card>
           ) : null}

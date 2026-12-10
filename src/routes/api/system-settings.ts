@@ -1,8 +1,9 @@
+import { isUuid } from "@/lib/server/commercial-schema";
 import { isSameOriginMutation } from "@/lib/request-security";
 import { createFileRoute } from "@tanstack/react-router";
 import { canManageSystemLock } from "@/lib/auth-types";
 import { getSessionFromRequest, getSystemAccessFromRequest } from "@/lib/server/auth";
-import { saveSystemLocked } from "@/lib/server/system-settings";
+import { saveSystemLocked, getUnitLockSettings, saveUnitLocked } from "@/lib/server/system-settings";
 
 export const Route = createFileRoute("/api/system-settings")({
   server: {
@@ -15,7 +16,7 @@ export const Route = createFileRoute("/api/system-settings")({
         }
 
         return Response.json(
-          { settings: { systemLocked: session.systemLocked } },
+          { settings: session.owner ? await getUnitLockSettings() : { systemLocked: session.systemLocked }, activeUnitId:session.activeUnitId,unitIds:session.unitIds },
           { headers: { "Cache-Control": "no-store" } },
         );
       },
@@ -35,9 +36,15 @@ export const Route = createFileRoute("/api/system-settings")({
           return Response.json({ ok: false, error: "Informe o estado do bloqueio." }, { status: 400 });
         }
         const systemLocked = body.systemLocked;
+        if (body.unitId !== undefined) {
+          if (typeof body.unitId !== "string" || !isUuid(body.unitId)) return Response.json({error:"Unidade inválida."},{status:400});
+          const settings=await saveUnitLocked(body.unitId,systemLocked,session.user.id);
+          return settings?Response.json({settings},{headers:{"Cache-Control":"no-store"}}):Response.json({error:"Unidade indisponível."},{status:404});
+        }
+        await saveSystemLocked(systemLocked, session.user.id);
 
         return Response.json(
-          { settings: await saveSystemLocked(systemLocked, session.user.id) },
+          { settings: await getUnitLockSettings() },
           { headers: { "Cache-Control": "no-store" } },
         );
       },

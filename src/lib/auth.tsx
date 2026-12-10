@@ -58,6 +58,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Recheck access for existing sessions without refreshing all CRM data or
   // updating the session row on every poll. Never overlap requests.
+  const monitoredUnitId=session?.activeUnit?.id??null;
+  const monitoredUnitIds=session?.units.map(u=>u.id).join(",")??"";
   const monitoredUserId = !canManageSystemLock(session?.user) ? session?.user.id : undefined;
   React.useEffect(() => {
     if (!monitoredUserId) return;
@@ -76,6 +78,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!response.ok) return;
         const data = await response.json();
         if (typeof data?.settings?.systemLocked === "boolean" && !controller.signal.aborted) {
+          if (("activeUnitId" in data && data.activeUnitId !== monitoredUnitId) ||
+              (Array.isArray(data.unitIds) && data.unitIds.join(",") !== monitoredUnitIds)) {
+            if (!controller.signal.aborted) await refreshSession();
+            return;
+          }
           setSession(current => current?.user.id === monitoredUserId
             ? { ...current, systemLocked: data.settings.systemLocked } : current);
         }
@@ -87,7 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     document.addEventListener("visibilitychange", check);
     void check();
     return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("focus",check); document.removeEventListener("visibilitychange",check); };
-  }, [monitoredUserId]);
+  }, [monitoredUserId,monitoredUnitId,monitoredUnitIds,refreshSession]);
 
   const logout = React.useCallback(async () => {
     await fetch("/api/auth/logout", {

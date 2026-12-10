@@ -1,3 +1,4 @@
+import { resolveUnitLock } from "@/lib/unit-lock";
 import { ensureSystemSettingsSchema } from "@/lib/server/system-settings";
 import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
@@ -36,6 +37,8 @@ type SessionRow = QueryResultRow & {
   avatar_url: string | null;
   active_unit_id: string | null;
   system_locked: boolean;
+  primary_unit_id: string;
+  locked_unit_ids: string[];
 };
 
 type UserUnitRow = QueryResultRow & UnitSummary;
@@ -364,6 +367,8 @@ async function readSessionRow(request: Request): Promise<SessionRow | null> {
         u.role,
         u.avatar_url,
         s.active_unit_id,
+        u.primary_unit_id,
+        array(select substring(key from 20) from app_system_settings where key like 'system_locked_unit:%' and value <> 'false') as locked_unit_ids,
         coalesce((select value from app_system_settings where key = 'system_locked'), 'true') <> 'false' as system_locked
       from app_sessions s
       inner join app_users u on u.id = s.user_id
@@ -379,21 +384,27 @@ async function readSessionRow(request: Request): Promise<SessionRow | null> {
   return result.rows[0] ?? null;
 }
 
+async function resolveSessionAccess(row: SessionRow) {
+  return resolveUnitLock({globalLocked:row.system_locked,lockedUnitIds:row.locked_unit_ids,
+    primaryUnitId:row.primary_unit_id,activeUnitId:row.active_unit_id,
+    units:await getAccessibleUnits(row.user_id,row.role),owner:canManageSystemLock(row)});
+}
+
 // Read-only access status, also available while the account is blocked.
 export async function getSystemAccessFromRequest(request: Request) {
   const row = await readSessionRow(request);
-  return row ? { systemLocked: row.system_locked, role: row.role } : null;
+  if (!row) return null;
+  const access = await resolveSessionAccess(row);
+  return { systemLocked: access.systemLocked, role: row.role, owner:canManageSystemLock(row),
+    activeUnitId:access.activeUnit?.id??null,unitIds:access.units.map(u=>u.id) };
 }
 
 export async function getSessionFromRequest(request: Request, options: { allowLocked?: boolean } = {}): Promise<AuthSession | null> {
   const row = await readSessionRow(request);
-  if (!row || (row.system_locked && !canManageSystemLock(row) && !options.allowLocked)) {
-    return null;
-  }
-
-  const units = await getAccessibleUnits(row.user_id, row.role);
-  const activeUnit = units.find((unit) => unit.id === row.active_unit_id) ?? units[0] ?? null;
-
+  if (!row) return null;
+  const {units,activeUnit,systemLocked}=await resolveSessionAccess(row);
+  if(systemLocked && !canManageSystemLock(row) && !options.allowLocked) return null;
+  row.system_locked=systemLocked;
   await queryDb(
     `
       update app_sessions
