@@ -12,7 +12,7 @@ export const Route = createFileRoute("/api/auth/session")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const session = await getSessionFromRequest(request);
+        const session = await getSessionFromRequest(request, { allowLocked: true });
 
         if (!session) {
           return Response.json({ ok: false, error: "Não autenticado." }, { status: 401 });

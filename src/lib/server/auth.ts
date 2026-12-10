@@ -1,3 +1,4 @@
+import { ensureSystemSettingsSchema } from "@/lib/server/system-settings";
 import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { QueryResultRow } from "pg";
@@ -33,6 +34,7 @@ type SessionRow = QueryResultRow & {
   role: UserRole;
   avatar_url: string | null;
   active_unit_id: string | null;
+  system_locked: boolean;
 };
 
 type UserUnitRow = QueryResultRow & UnitSummary;
@@ -329,6 +331,7 @@ async function buildSession(
     },
     units,
     activeUnit,
+    systemLocked: row.system_locked,
     canRegisterUsers: canRegisterUsers(row.role),
     canCreateUnits: canCreateUnits(row.role),
     features: { whatsappSupervision: false },
@@ -339,7 +342,7 @@ async function buildSession(
   return session;
 }
 
-export async function getSessionFromRequest(request: Request): Promise<AuthSession | null> {
+async function readSessionRow(request: Request): Promise<SessionRow | null> {
   const token = getCookie(request, SESSION_COOKIE_NAME);
 
   if (!token) {
@@ -348,6 +351,7 @@ export async function getSessionFromRequest(request: Request): Promise<AuthSessi
 
   const tokenHash = hashSessionToken(token);
   await ensureUserProfileSchema();
+  await ensureSystemSettingsSchema();
 
   const result = await queryDb<SessionRow>(
     `
@@ -358,7 +362,8 @@ export async function getSessionFromRequest(request: Request): Promise<AuthSessi
         u.name,
         u.role,
         u.avatar_url,
-        s.active_unit_id
+        s.active_unit_id,
+        coalesce((select value from app_system_settings where key = 'system_locked'), 'true') <> 'false' as system_locked
       from app_sessions s
       inner join app_users u on u.id = s.user_id
       where s.token_hash = $1
@@ -370,9 +375,18 @@ export async function getSessionFromRequest(request: Request): Promise<AuthSessi
     [tokenHash],
   );
 
-  const row = result.rows[0];
+  return result.rows[0] ?? null;
+}
 
-  if (!row) {
+// Read-only access status, also available while the account is blocked.
+export async function getSystemAccessFromRequest(request: Request) {
+  const row = await readSessionRow(request);
+  return row ? { systemLocked: row.system_locked, role: row.role } : null;
+}
+
+export async function getSessionFromRequest(request: Request, options: { allowLocked?: boolean } = {}): Promise<AuthSession | null> {
+  const row = await readSessionRow(request);
+  if (!row || (row.system_locked && row.role !== "DEV" && !options.allowLocked)) {
     return null;
   }
 

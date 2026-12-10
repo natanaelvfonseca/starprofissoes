@@ -56,6 +56,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshSession();
   }, [refreshSession]);
 
+  // Recheck access for existing sessions without refreshing all CRM data or
+  // updating the session row on every poll. Never overlap requests.
+  const monitoredUserId = session?.user.role !== "DEV" ? session?.user.id : undefined;
+  React.useEffect(() => {
+    if (!monitoredUserId) return;
+    const controller = new AbortController();
+    let busy = false;
+    const check = async () => {
+      if (busy || document.visibilityState === "hidden") return;
+      busy = true;
+      try {
+        const response = await fetch("/api/system-settings", {
+          credentials: "same-origin", cache: "no-store", signal: controller.signal,
+          headers: { Accept: "application/json" },
+        });
+        if (controller.signal.aborted) return;
+        if (response.status === 401) { setSession(null); return; }
+        if (!response.ok) return;
+        const data = await response.json();
+        if (typeof data?.settings?.systemLocked === "boolean" && !controller.signal.aborted) {
+          setSession(current => current?.user.id === monitoredUserId
+            ? { ...current, systemLocked: data.settings.systemLocked } : current);
+        }
+      } catch { /* Keep the previous confirmed state; protected APIs enforce the lock. */ }
+      finally { busy = false; }
+    };
+    const timer = window.setInterval(check, 10000);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    void check();
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("focus",check); document.removeEventListener("visibilitychange",check); };
+  }, [monitoredUserId]);
+
   const logout = React.useCallback(async () => {
     await fetch("/api/auth/logout", {
       method: "POST",

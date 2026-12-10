@@ -1,20 +1,21 @@
+import { isSameOriginMutation } from "@/lib/request-security";
 import { createFileRoute } from "@tanstack/react-router";
 import { isDevRole } from "@/lib/auth-types";
-import { getSessionFromRequest } from "@/lib/server/auth";
-import { getSystemSettings, saveSystemLocked } from "@/lib/server/system-settings";
+import { getSessionFromRequest, getSystemAccessFromRequest } from "@/lib/server/auth";
+import { saveSystemLocked } from "@/lib/server/system-settings";
 
 export const Route = createFileRoute("/api/system-settings")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const session = await getSessionFromRequest(request);
+        const session = await getSystemAccessFromRequest(request);
 
         if (!session) {
           return Response.json({ ok: false, error: "Não autenticado." }, { status: 401 });
         }
 
         return Response.json(
-          { settings: await getSystemSettings() },
+          { settings: { systemLocked: session.systemLocked } },
           { headers: { "Cache-Control": "no-store" } },
         );
       },
@@ -25,12 +26,15 @@ export const Route = createFileRoute("/api/system-settings")({
           return Response.json({ ok: false, error: "Não autenticado." }, { status: 401 });
         }
 
-        if (!isDevRole(session.user.role)) {
+        if (!isDevRole(session.user.role) || !isSameOriginMutation(request)) {
           return Response.json({ ok: false, error: "Acesso negado." }, { status: 403 });
         }
 
         const body = await request.json().catch(() => null);
-        const systemLocked = Boolean(body?.systemLocked);
+        if (typeof body?.systemLocked !== "boolean") {
+          return Response.json({ ok: false, error: "Informe o estado do bloqueio." }, { status: 400 });
+        }
+        const systemLocked = body.systemLocked;
 
         return Response.json(
           { settings: await saveSystemLocked(systemLocked, session.user.id) },

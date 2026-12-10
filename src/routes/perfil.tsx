@@ -61,7 +61,7 @@ function ProfilePage() {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [saving, setSaving] = React.useState(false);
   const [savingSystemSettings, setSavingSystemSettings] = React.useState(false);
-  const [systemLocked, setSystemLocked] = React.useState(true);
+  const [systemLocked, setSystemLocked] = React.useState<boolean | null>(null);
   const [installPrompt, setInstallPrompt] = React.useState<BeforeInstallPromptEvent | null>(null);
   const [appInstalled, setAppInstalled] = React.useState(false);
   const [form, setForm] = React.useState({
@@ -384,7 +384,7 @@ function ProfilePage() {
               <CardContent className="space-y-4">
                 <div className="rounded-lg border border-primary/10 bg-primary/5 p-4">
                   <div className="text-sm font-semibold">
-                    {systemLocked ? "Sistema bloqueado" : "Sistema liberado"}
+                    {systemLocked === null ? "Estado não confirmado" : systemLocked ? "Sistema bloqueado" : "Sistema liberado"}
                   </div>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                     Quando bloqueado, todos os usuários que não são Dev veem o aviso de área
@@ -395,7 +395,7 @@ function ProfilePage() {
                   type="button"
                   variant={systemLocked ? "default" : "outline"}
                   className={systemLocked ? "w-full bg-gradient-primary" : "w-full"}
-                  disabled={savingSystemSettings}
+                  disabled={savingSystemSettings || systemLocked === null}
                   onClick={() => void handleSystemLockChange(!systemLocked)}
                 >
                   {systemLocked ? (
@@ -405,7 +405,7 @@ function ProfilePage() {
                   )}
                   {savingSystemSettings
                     ? "Atualizando..."
-                    : systemLocked
+                    : systemLocked === null ? "Consultando acesso..." : systemLocked
                       ? "Liberar sistema"
                       : "Bloquear sistema"}
                 </Button>

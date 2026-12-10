@@ -28,6 +28,7 @@ export type AuthSession = {
   user: AuthUser;
   units: Array<UnitSummary>;
   activeUnit: UnitSummary | null;
+  systemLocked: boolean;
   canRegisterUsers: boolean;
   canCreateUnits: boolean;
   features: {
