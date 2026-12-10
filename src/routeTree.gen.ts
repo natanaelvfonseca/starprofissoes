@@ -25,6 +25,7 @@ import { Route as MetaAdsRouteImport } from './routes/meta-ads'
 import { Route as PerfilRouteImport } from './routes/perfil'
 import { Route as SdrRouteImport } from './routes/sdr'
 import { Route as SdrConhecimentoRouteImport } from './routes/sdr-conhecimento'
+import { Route as SdrIaRouteImport } from './routes/sdr-ia'
 import { Route as SdrImportarRouteImport } from './routes/sdr-importar'
 import { Route as SdrListasRouteImport } from './routes/sdr-listas'
 import { Route as TarefasRouteImport } from './routes/tarefas'
@@ -80,6 +81,7 @@ import { Route as ApiIaComercialVisaoRouteImport } from './routes/api/ia-comerci
 import { Route as ApiIntegrationsEvolutionRouteImport } from './routes/api/integrations/evolution'
 import { Route as ApiMetaConnectUrlRouteImport } from './routes/api/meta/connect-url'
 import { Route as ApiMetaOauthCompleteRouteImport } from './routes/api/meta/oauth-complete'
+import { Route as ApiSdrAgentRouteImport } from './routes/api/sdr/agent'
 import { Route as ApiSdrKnowledgeRouteImport } from './routes/api/sdr/knowledge'
 import { Route as ApiSdrListsRouteImport } from './routes/api/sdr/lists'
 import { Route as ApiStarCollectionActionsRouteImport } from './routes/api/star/collection-actions'
@@ -190,6 +192,11 @@ const SdrRoute = SdrRouteImport.update({
 const SdrConhecimentoRoute = SdrConhecimentoRouteImport.update({
   id: '/sdr-conhecimento',
   path: '/sdr-conhecimento',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SdrIaRoute = SdrIaRouteImport.update({
+  id: '/sdr-ia',
+  path: '/sdr-ia',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SdrImportarRoute = SdrImportarRouteImport.update({
@@ -472,6 +479,11 @@ const ApiMetaOauthCompleteRoute = ApiMetaOauthCompleteRouteImport.update({
   path: '/api/meta/oauth-complete',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSdrAgentRoute = ApiSdrAgentRouteImport.update({
+  id: '/api/sdr/agent',
+  path: '/api/sdr/agent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSdrKnowledgeRoute = ApiSdrKnowledgeRouteImport.update({
   id: '/api/sdr/knowledge',
   path: '/api/sdr/knowledge',
@@ -657,6 +669,7 @@ export interface FileRoutesByFullPath {
   '/perfil': typeof PerfilRoute
   '/sdr': typeof SdrRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
+  '/sdr-ia': typeof SdrIaRoute
   '/sdr-importar': typeof SdrImportarRoute
   '/sdr-listas': typeof SdrListasRoute
   '/tarefas': typeof TarefasRoute
@@ -712,6 +725,7 @@ export interface FileRoutesByFullPath {
   '/api/integrations/evolution': typeof ApiIntegrationsEvolutionRoute
   '/api/meta/connect-url': typeof ApiMetaConnectUrlRoute
   '/api/meta/oauth-complete': typeof ApiMetaOauthCompleteRoute
+  '/api/sdr/agent': typeof ApiSdrAgentRoute
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
   '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
@@ -761,6 +775,7 @@ export interface FileRoutesByTo {
   '/perfil': typeof PerfilRoute
   '/sdr': typeof SdrRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
+  '/sdr-ia': typeof SdrIaRoute
   '/sdr-importar': typeof SdrImportarRoute
   '/sdr-listas': typeof SdrListasRoute
   '/tarefas': typeof TarefasRoute
@@ -816,6 +831,7 @@ export interface FileRoutesByTo {
   '/api/integrations/evolution': typeof ApiIntegrationsEvolutionRoute
   '/api/meta/connect-url': typeof ApiMetaConnectUrlRoute
   '/api/meta/oauth-complete': typeof ApiMetaOauthCompleteRoute
+  '/api/sdr/agent': typeof ApiSdrAgentRoute
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
   '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
@@ -866,6 +882,7 @@ export interface FileRoutesById {
   '/perfil': typeof PerfilRoute
   '/sdr': typeof SdrRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
+  '/sdr-ia': typeof SdrIaRoute
   '/sdr-importar': typeof SdrImportarRoute
   '/sdr-listas': typeof SdrListasRoute
   '/tarefas': typeof TarefasRoute
@@ -921,6 +938,7 @@ export interface FileRoutesById {
   '/api/integrations/evolution': typeof ApiIntegrationsEvolutionRoute
   '/api/meta/connect-url': typeof ApiMetaConnectUrlRoute
   '/api/meta/oauth-complete': typeof ApiMetaOauthCompleteRoute
+  '/api/sdr/agent': typeof ApiSdrAgentRoute
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
   '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
@@ -972,6 +990,7 @@ export interface FileRouteTypes {
     | '/perfil'
     | '/sdr'
     | '/sdr-conhecimento'
+    | '/sdr-ia'
     | '/sdr-importar'
     | '/sdr-listas'
     | '/tarefas'
@@ -1027,6 +1046,7 @@ export interface FileRouteTypes {
     | '/api/integrations/evolution'
     | '/api/meta/connect-url'
     | '/api/meta/oauth-complete'
+    | '/api/sdr/agent'
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
     | '/api/star/collection-actions'
@@ -1076,6 +1096,7 @@ export interface FileRouteTypes {
     | '/perfil'
     | '/sdr'
     | '/sdr-conhecimento'
+    | '/sdr-ia'
     | '/sdr-importar'
     | '/sdr-listas'
     | '/tarefas'
@@ -1131,6 +1152,7 @@ export interface FileRouteTypes {
     | '/api/integrations/evolution'
     | '/api/meta/connect-url'
     | '/api/meta/oauth-complete'
+    | '/api/sdr/agent'
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
     | '/api/star/collection-actions'
@@ -1180,6 +1202,7 @@ export interface FileRouteTypes {
     | '/perfil'
     | '/sdr'
     | '/sdr-conhecimento'
+    | '/sdr-ia'
     | '/sdr-importar'
     | '/sdr-listas'
     | '/tarefas'
@@ -1235,6 +1258,7 @@ export interface FileRouteTypes {
     | '/api/integrations/evolution'
     | '/api/meta/connect-url'
     | '/api/meta/oauth-complete'
+    | '/api/sdr/agent'
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
     | '/api/star/collection-actions'
@@ -1285,6 +1309,7 @@ export interface RootRouteChildren {
   PerfilRoute: typeof PerfilRoute
   SdrRoute: typeof SdrRoute
   SdrConhecimentoRoute: typeof SdrConhecimentoRoute
+  SdrIaRoute: typeof SdrIaRoute
   SdrImportarRoute: typeof SdrImportarRoute
   SdrListasRoute: typeof SdrListasRoute
   TarefasRoute: typeof TarefasRoute
@@ -1334,6 +1359,7 @@ export interface RootRouteChildren {
   ApiIntegrationsEvolutionRoute: typeof ApiIntegrationsEvolutionRoute
   ApiMetaConnectUrlRoute: typeof ApiMetaConnectUrlRoute
   ApiMetaOauthCompleteRoute: typeof ApiMetaOauthCompleteRoute
+  ApiSdrAgentRoute: typeof ApiSdrAgentRoute
   ApiSdrKnowledgeRoute: typeof ApiSdrKnowledgeRoute
   ApiSdrListsRoute: typeof ApiSdrListsRoute
   ApiStarCollectionActionsRoute: typeof ApiStarCollectionActionsRoute
@@ -1468,6 +1494,13 @@ declare module '@tanstack/react-router' {
       path: '/sdr-conhecimento'
       fullPath: '/sdr-conhecimento'
       preLoaderRoute: typeof SdrConhecimentoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sdr-ia': {
+      id: '/sdr-ia'
+      path: '/sdr-ia'
+      fullPath: '/sdr-ia'
+      preLoaderRoute: typeof SdrIaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sdr-importar': {
@@ -1855,6 +1888,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMetaOauthCompleteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/sdr/agent': {
+      id: '/api/sdr/agent'
+      path: '/api/sdr/agent'
+      fullPath: '/api/sdr/agent'
+      preLoaderRoute: typeof ApiSdrAgentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/sdr/knowledge': {
       id: '/api/sdr/knowledge'
       path: '/api/sdr/knowledge'
@@ -2240,6 +2280,7 @@ const rootRouteChildren: RootRouteChildren = {
   PerfilRoute: PerfilRoute,
   SdrRoute: SdrRoute,
   SdrConhecimentoRoute: SdrConhecimentoRoute,
+  SdrIaRoute: SdrIaRoute,
   SdrImportarRoute: SdrImportarRoute,
   SdrListasRoute: SdrListasRoute,
   TarefasRoute: TarefasRoute,
@@ -2289,6 +2330,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiIntegrationsEvolutionRoute: ApiIntegrationsEvolutionRoute,
   ApiMetaConnectUrlRoute: ApiMetaConnectUrlRoute,
   ApiMetaOauthCompleteRoute: ApiMetaOauthCompleteRoute,
+  ApiSdrAgentRoute: ApiSdrAgentRoute,
   ApiSdrKnowledgeRoute: ApiSdrKnowledgeRoute,
   ApiSdrListsRoute: ApiSdrListsRoute,
   ApiStarCollectionActionsRoute: ApiStarCollectionActionsRoute,

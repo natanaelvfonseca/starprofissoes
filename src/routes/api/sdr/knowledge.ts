@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getSessionFromRequest } from "@/lib/server/auth";
 import { getUnitFromRequest,getUnitFromBody,isUuid } from "@/lib/server/commercial-schema";
 import { isSameOriginMutation } from "@/lib/request-security";
+import { changeKnowledgeState } from "@/lib/server/sdr-intelligence";
 import { canAccessSdr } from "@/lib/sdr";
 import { listSdrKnowledge,saveSdrKnowledge,SdrError } from "@/lib/server/sdr";
 const headers={"Cache-Control":"no-store"};
@@ -14,6 +15,15 @@ export const Route=createFileRoute("/api/sdr/knowledge")({server:{handlers:{
   if(!canAccessSdr(session.user.role))return fail("Acesso negado.",403);
   const unit=getUnitFromRequest(session,request);if(!unit)return fail("Unidade indisponível.",403);
   try{return Response.json({sources:await listSdrKnowledge(unit.id)},{headers})}catch(e){return handle(e)}
+ },
+ PATCH:async({request})=>{
+  const session=await getSessionFromRequest(request);if(!session)return fail("Não autenticado.",401);
+  if(!canAccessSdr(session.user.role)||!isSameOriginMutation(request))return fail("Acesso negado.",403);
+  try{
+   const b=await request.json().catch(()=>null),unit=getUnitFromBody(session,b?.unitId);if(!unit)return fail("Unidade indisponível.",403);
+   if(typeof b.id!=="string"||!isUuid(b.id)||!["publish","archive"].includes(b.action))return fail("Operação inválida.",400);
+   return Response.json(await changeKnowledgeState(unit.id,session.user.id,b.id,b.action),{headers});
+  }catch(e){return handle(e)}
  },
  POST:async({request})=>{
   const session=await getSessionFromRequest(request);if(!session)return fail("Não autenticado.",401);

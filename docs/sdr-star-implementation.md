@@ -25,3 +25,10 @@
 - Testes isolados, sem contato externo; verificar segregação de unidades, reimportação, recuperação após restart e corrida entre inbound/worker.
 - Homologação visual/autenticada, piloto autorizado e monitorado, dashboard de resultados reais e custos.
 - Publicação separada, somente Star, com rollback. Não alterar Mafra ou Growup.
+
+### Entrega incremental de inteligência
+- Agente por unidade: rascunhos imutáveis, uma versão publicada por vez, versões anteriores preservadas.
+- Material textual publicado/arquivado e busca lexical PostgreSQL em escopo de unidade, curso e turma. Não há embeddings ou RAG vetorial ainda.
+- Laboratório fictício isolado do CRM e dos contatos reais: sessão vinculada ao autor e à versão de agente, memória/resumo e histórico persistentes, referências de fontes, idempotência e reserva de turno concorrente.
+- Modelo configurável pelo servidor (STAR_SDR_MODEL, padrão gpt-4.1-mini); chamadas com store:false; recusas e solicitação humana tratadas deterministicamente. Decisões de follow-up/transferência são propostas, não ações.
+- Adaptados os conceitos de preview sem efeitos, versionamento e recuperação de conhecimento da Growup, sem transplantar seu runtime Supabase. Ainda faltam memória operacional por contato real, RAG vetorial, canal oficial e worker.

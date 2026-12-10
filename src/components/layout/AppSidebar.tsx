@@ -87,6 +87,7 @@ const groups: Array<NavigationGroup> = [
       { title: "Importar leads", url: "/sdr-importar", icon: FileUp },
       { title: "Listas e pipeline", url: "/sdr-listas", icon: ListChecks },
       { title: "Conhecimento", url: "/sdr-conhecimento", icon: LibraryBig },
+      { title: "Minha IA", url: "/sdr-ia", icon: BrainCircuit },
     ],
   },
   {
