@@ -1,3 +1,4 @@
+import {sdrResumeNotice,type SdrResumeResult} from "@/lib/sdr-operations";
 import * as React from "react";
 import {CalendarClock,ShieldCheck,ClipboardList,Pause,Play,RefreshCw} from "lucide-react";
 import {Card,CardHeader,CardTitle,CardDescription,CardContent} from "@/components/ui/card";
@@ -24,9 +25,9 @@ export function SdrOperations({unitId}:{unitId:string}){
  React.useEffect(()=>{const c=new AbortController();api<Overview>(url,{signal:c.signal}).then(v=>{if(!c.signal.aborted)setData(v)}).catch(e=>{if(!c.signal.aborted)setError(e.message)});return()=>c.abort()},[url,version]);
  React.useEffect(()=>{if(!selected){setDetail(null);return;}const c=new AbortController();api<Details>(url+"&campaignId="+selected+"&page="+page,{signal:c.signal}).then(v=>{if(!c.signal.aborted)setDetail(v)}).catch(e=>{if(!c.signal.aborted)setError(e.message)});return()=>c.abort()},[url,selected,page,version]);
  async function mutate(op:SdrOperation){if(busy)return;setBusy(true);setError("");setNotice("");try{
- const r=await api<{id?:string;prepared?:number;cancelled?:number;replayed?:boolean;skipped?:number;examined?:number;reasons?:Record<string,number>}>("/api/sdr/operations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({unitId,...op})});
+ const r=await api<SdrResumeResult & {id?:string;prepared?:number;cancelled?:number;replayed?:boolean;skipped?:number;examined?:number;reasons?:Record<string,number>}>("/api/sdr/operations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({unitId,...op})});
  if(op.action==="create"&&r.id){setSelected(r.id);setPage(1);setList("")}
- setNotice(op.action==="approveBatch"?`${r.prepared??0} contatos preparados; ${r.skipped??0} não incluídos. Nenhuma mensagem enviada.`:op.action==="tick"?`${r.prepared} itens preparados para revisão; ${r.cancelled} cancelados. Nenhuma mensagem enviada.`:r.replayed?"Operação anterior recuperada.":"Operação registrada.");
+ setNotice(op.action==="resumeContact"?sdrResumeNotice(r):op.action==="approveBatch"?`${r.prepared??0} contatos preparados; ${r.skipped??0} não incluídos. Nenhuma mensagem enviada.`:op.action==="tick"?`${r.prepared} itens preparados para revisão; ${r.cancelled} cancelados. Nenhuma mensagem enviada.`:r.replayed?"Operação anterior recuperada.":"Operação registrada.");
  setVersion(v=>v+1);
  return r;
  }catch(e){setError(e instanceof Error?e.message:"Falha na operação.");throw e}finally{setBusy(false)}}

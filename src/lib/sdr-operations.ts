@@ -24,3 +24,16 @@ export function nextOperationalState(outcome:string,followupHours:number|null){
  if(followupHours!==null)return "followup";
  return outcome;
 }
+
+export type SdrResumeResult={resume?:string;kind?:string;dueAt?:string;campaignRunning?:boolean};
+export function sdrResumeNotice(r:SdrResumeResult){
+ const suffix=r.campaignRunning===false?" A campanha precisa estar iniciada para executar.":"";
+ if(r.resume==="scheduled"||r.resume==="existing"){
+  const when=r.dueAt?new Date(r.dueAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"}):"";
+  return "IA retomada. "+(r.kind==="inbound"?"Resposta recebida na fila.":r.kind==="followup"?"Follow-up "+(when?"agendado para "+when:"na fila")+".":"Abordagem inicial na fila.")+suffix;
+ }
+ if(r.resume==="limit")return "IA retomada para novas respostas. Limite de follow-ups atingido."+suffix;
+ if(r.resume==="class_date")return "IA retomada para novas respostas. Sem retorno automático antes da data da turma."+suffix;
+ if(r.resume==="idle")return "IA retomada. Aguardando nova resposta do contato."+suffix;
+ return "IA já está habilitada neste contato.";
+}

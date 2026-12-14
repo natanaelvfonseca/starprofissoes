@@ -4,6 +4,7 @@ import {ensureSdrIntelligence} from "@/lib/server/sdr-intelligence";
 import {ensureSystemSettingsSchema} from "@/lib/server/system-settings";
 import {SdrError} from "@/lib/server/sdr";
 import {canonicalSdrPhone,classifySdrMatch} from "@/lib/sdr";
+import {readSdrControl} from "@/lib/server/sdr-control";
 import {mayScheduleFollowup,nextOperationalState,type SdrOperation} from "@/lib/sdr-operations";
 
 let schema:Promise<void>|null=null;
@@ -173,8 +174,59 @@ export async function getSdrOperations(unit:string,campaignId:string|null,page:n
  where l.unit_id=$1 and l.id=$3 group by l.id,l.source`,[unit,campaignId,p.rows[0].list_id])]);
  return {campaign:p.rows[0],contacts:rows.rows,total:total.rows[0].count,page,jobs:jobs.rows,batch:batchSummary.rows[0],dispatchEnabled:false};
 }
+// Called under the same unit lock as inbound, manual sends and autonomous dispatch.
+async function restoreContactQueue(c:PoolClient,unit:string,m:any,p:any){
+ const open=await c.query("select id,kind,due_at from app_sdr_jobs where unit_id=$1 and member_id=$2 and state in ('queued','review') for update",[unit,m.id]);
+ if(open.rowCount)return {resume:"existing",kind:open.rows[0].kind,dueAt:open.rows[0].due_at};
+ const timeline=await c.query(`select
+ (select max(received_at) from app_sdr_inbound_messages where unit_id=$1 and member_id=$2) inbound_at,
+ (select max(case when state='verified_sent' then created_at else completed_at end) from app_sdr_manual_messages where unit_id=$1 and member_id=$2 and state in ('sent','verified_sent')) human_at,
+ (select max(completed_at) from app_sdr_dispatches where unit_id=$1 and member_id=$2 and state in ('sent','handoff','closed','resolved')) auto_at,
+ (select max(completed_at) from app_sdr_jobs where unit_id=$1 and member_id=$2 and state='done') done_at,
+ (select count(*)::int from app_sdr_jobs where unit_id=$1 and member_id=$2 and kind='followup') used`,[unit,m.id]);
+ const t=timeline.rows[0],ms=(v:unknown)=>v?new Date(v as string).getTime():0;
+ const human=ms(t.human_at),auto=ms(t.auto_at),done=ms(t.done_at),inbound=ms(t.inbound_at);
+ if(inbound>Math.max(human,auto,done)){
+  const r=await c.query("insert into app_sdr_jobs(unit_id,member_id,kind,due_at,reason) values($1,$2,'inbound',now(),'human_resume_inbound') returning due_at",[unit,m.id]);
+  await setState(c,unit,m,"conversation","human_resume_inbound");
+  return {resume:"scheduled",kind:"inbound",dueAt:r.rows[0].due_at};
+ }
+ // A human already spoke to this contact: do not create a new initial activation.
+ // Only repair a return after an actual confirmed manual send, not an explicit
+ // operator record that chose no further follow-up, or a completed later AI task.
+ if(human>0&&human>=Math.max(auto,done)){
+  if(p.max_followups<=0)return {resume:"limit"};
+  const {settings}=await readSdrControl(unit,c);
+  const due=await c.query(`select greatest(now(),$1::timestamptz+make_interval(hours=>$2::int)) due_at,
+   (greatest(now(),$1::timestamptz+make_interval(hours=>$2::int)) at time zone 'America/Sao_Paulo')::date<=class_date valid
+   from app_course_attendances where unit_id=$3 and id=$4`,[t.human_at,settings.firstFollowupHours,unit,p.attendance_id]);
+  if(!due.rows[0]?.valid)return {resume:"class_date"};
+  // Reuse a cancelled unsent follow-up slot instead of consuming the allowance twice.
+  const reusable=await c.query(`select j.id from app_sdr_jobs j where j.unit_id=$1 and j.member_id=$2 and j.kind='followup'
+   and j.state='cancelled' and j.reason='human_message'
+   and not exists(select 1 from app_sdr_dispatches d where d.job_id=j.id)
+   order by j.created_at desc,j.id limit 1 for update`,[unit,m.id]);
+  if(reusable.rowCount&&t.used<=p.max_followups){
+   await c.query("update app_sdr_jobs set state='queued',due_at=$3,review_at=null,completed_at=null,reason='human_resume_followup' where unit_id=$1 and id=$2",[unit,reusable.rows[0].id,due.rows[0].due_at]);
+   // The operator's confirmed manual intervention supplies a new context, but
+   // only for an unsent cancelled job. Never clear an uncertain dispatch.
+   await c.query("delete from app_sdr_worker_retries where unit_id=$1 and job_id=$2",[unit,reusable.rows[0].id]);
+  }else{
+   if(t.used>=p.max_followups)return {resume:"limit"};
+   await c.query("insert into app_sdr_jobs(unit_id,member_id,kind,due_at,reason) values($1,$2,'followup',$3,'human_resume_followup')",[unit,m.id,due.rows[0].due_at]);
+  }
+  await setState(c,unit,m,"followup","human_resume_followup");
+  return {resume:"scheduled",kind:"followup",dueAt:due.rows[0].due_at};
+ }
+ if(m.state==="ready"&&!human&&!auto&&!done&&!inbound){
+  const r=await c.query("insert into app_sdr_jobs(unit_id,member_id,kind,due_at,reason) values($1,$2,'activation',now(),'human_resume_activation') returning due_at",[unit,m.id]);
+  return {resume:"scheduled",kind:"activation",dueAt:r.rows[0].due_at};
+ }
+ return {resume:"idle"};
+}
 export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperation){
  await ensureSdrOperations();
+ if(op.action==="resumeContact")await (await import("@/lib/server/sdr-inbound")).ensureSdrInbound();
  return withTransaction(async c=>{
  await unitLock(c,unit);
  if(op.action==="create"){
@@ -300,8 +352,13 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
    if((await c.query("select 1 from app_sdr_manual_messages where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,m.id])).rowCount)throw new SdrError("Verifique o envio manual pendente antes de retomar a IA.",409);
    if((await c.query("select 1 from app_sdr_dispatches where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,m.id])).rowCount)throw new SdrError("Verifique o envio da IA antes de retomar.",409);
    if(await liveEligibility(c,unit,m.phone))throw new SdrError("Contato não elegível.",409);
+   if(!p.class_available||p.list_status!=="draft"||x.state==="transferred")throw new SdrError("Turma indisponível ou contato transferido.",409);
+   if(!m.human_paused)return {saved:true,resume:"already_active"};
+   const restored=await restoreContactQueue(c,unit,m,p);
+   await c.query("update app_sdr_members set human_paused=false,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id]);
+   return {saved:true,...restored,campaignRunning:p.status==="planning"&&p.autonomous};
   }
-  await c.query("update app_sdr_members set human_paused=$3,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id,op.action==="pauseContact"]);
+  if(!m.human_paused)await c.query("update app_sdr_members set human_paused=true,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id]);
   return {saved:true};
  }
  const prior=await c.query("select kind,body,outcome,followup_hours from app_sdr_memory_events where member_id=$1 and request_id=$2",[m.id,op.requestId]);

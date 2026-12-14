@@ -1,3 +1,4 @@
+import {sdrResumeNotice,type SdrResumeResult} from "@/lib/sdr-operations";
 import * as React from "react";
 import {Link} from "@tanstack/react-router";
 import {Bot,MessageCircle,Pause,Play,Search,RefreshCw,ArrowLeft,CalendarClock,UserRound,StickyNote,Columns3,List,CheckCircle2,Send} from "lucide-react";
@@ -44,7 +45,7 @@ export function SdrInbox({unitId}:{unitId:string}){
  const refresh=()=>{setError("");setRevision(v=>v+1)};
  async function mutate(action:"pauseContact"|"resumeContact"|"note"){
   if(!thread||busy)return;setBusy(true);setError("");const c=thread.contact;
-  try{await api("/api/sdr/operations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({unitId,campaignId:c.campaign_id,contactId:c.contact_id,action,...(action==="note"?{note:note.trim(),requestId:crypto.randomUUID()}:{})})});if(action==="note")setNote("");refresh()}catch(e){setError(e instanceof Error?e.message:"Falha na operação.")}finally{setBusy(false)}
+  try{const result=await api<SdrResumeResult>("/api/sdr/operations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({unitId,campaignId:c.campaign_id,contactId:c.contact_id,action,...(action==="note"?{note:note.trim(),requestId:crypto.randomUUID()}:{})})});if(action==="note")setNote("");if(action==="resumeContact")setSendNotice(sdrResumeNotice(result));if(action==="pauseContact")setSendNotice("IA pausada neste contato.");refresh()}catch(e){setError(e instanceof Error?e.message:"Falha na operação.")}finally{setBusy(false)}
  }
  async function loadOlder(){if(!thread||busy)return;const first=(older[0]??thread.messages[0]);if(!first)return;setBusy(true);try{const v=await api<Thread>(url({view:"thread",member:selected,before:first.at}));setOlder(prev=>[...v.messages,...prev]);setOlderMore(v.more)}catch(e){setError(e instanceof Error?e.message:"Falha ao carregar histórico.")}finally{setBusy(false)}}
  async function sendManual(){

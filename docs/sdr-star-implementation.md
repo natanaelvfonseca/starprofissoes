@@ -111,3 +111,9 @@
 - Reduzidas chamadas redundantes de estado em reserva de envio e configuração de webhook; validação fresca obrigatória imediatamente antes de enviar. Tela usa cache de leitura por sessão de 3s para estado e 60s para número, com deduplicação de concorrência, invalidação em mudanças e timeout de 2,5s para metadados. Estado do provedor limitado a 5s por padrão. Polling não se sobrepõe nem executa durante ação do operador.
 - A instância Evolution está em host externo ao servidor Star. Não houve alteração ou reinício do provedor compartilhado. O gargalo da listagem geral permanece externo; é necessário acesso administrativo à infraestrutura Evolution para otimizar essa rota.
 - 282 testes aprovados, build e integração isolada aprovados. Sem envio real.
+
+### Continuidade após atendimento humano
+- Retomar IA reavalia elegibilidade, turma, supressões e envios incertos sob o lock transacional da unidade. Preserva tarefa aberta, não duplica por cliques repetidos e não envia mensagem diretamente.
+- Sem tarefa aberta, resposta recebida depois da última ação efetiva tem prioridade. Após envio humano confirmado, agenda retorno a partir do último envio conforme intervalo padrão da unidade, limitado à data da turma e ao máximo de follow-ups. Reaproveita tarefa de follow-up cancelada por envio humano somente se não houver registro de despacho. Se não houver retorno permitido, fica aguardando nova resposta. Não reativa campanha pausada ou fechada.
+- IA utiliza histórico humano para continuar o atendimento sem repetir apresentação; interface informa se a fila foi recuperada, prazo e impedimentos.
+- Testes isolados: retomada com prazo 48h, idempotência, envio incerto bloqueado, tarefa original preservada após verificação de não envio, reaproveitamento, inbound prioritário, limite de follow-ups e data da turma. Nenhum disparo real.

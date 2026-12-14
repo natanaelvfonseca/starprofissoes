@@ -165,6 +165,9 @@ print("MANUAL_CHAT_LEDGER_OK")
 PYMANUAL
 echo NO_AI_WHILE_HUMAN; cron
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 4
+# Uncertain manual delivery must block resume before reconciliation.
+resume4='{"unitId":"11111111-1111-4111-8111-111111111111","action":"resumeContact","campaignId":"77777777-7777-4777-8777-777777777777","contactId":"88888888-8888-4888-8888-888888888884"}'
+test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "$resume4" "http://127.0.0.1:$appport/api/sdr/operations")" = 409
 resolve_id=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["id"])' "$work/manual4.json")
 manual "{\"unitId\":\"11111111-1111-4111-8111-111111111111\",\"action\":\"resolveManual\",\"memberId\":\"99999999-9999-4999-8999-999999999994\",\"messageId\":\"$resolve_id\",\"resolution\":\"verified_not_sent\"}" >"$work/resolved.json"
 test "$("$psql" -At -c "select state from app_sdr_manual_messages where id='$resolve_id'")" = verified_not_sent
@@ -330,5 +333,65 @@ assert c["revision"]==3 and len(c["history"])==3 and c["settings"]["firstFollowu
 assert m["hourly_attempts"]==m["hourly_limit"]==m["cycle_limit"]==1,m
 print("CONTROL_SETTINGS_RUNTIME_OK")
 PYCONTROL2
+# Restore after a real (mocked) manual delivery, preserving configured delay and limits.
+resume3='{"unitId":"11111111-1111-4111-8111-111111111111","action":"resumeContact","campaignId":"77777777-7777-4777-8777-777777777777","contactId":"88888888-8888-4888-8888-888888888883"}'
+resumepost(){ curl -fsS -b "$cookie" -H 'Content-Type: application/json' -X POST --data "$1" "$ops"; }
+before=$(wc -l < "$work/sends.jsonl" | tr -d ' ')
+resumepost "$resume3" > "$work/resume3.json"
+resumepost "$resume3" > "$work/resume3-replay.json"
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$before"
+test "$("$psql" -At -c "select human_paused from app_sdr_members where id='99999999-9999-4999-8999-999999999993'")" = f
+test "$("$psql" -At -c "select count(*) from app_sdr_jobs where member_id='99999999-9999-4999-8999-999999999993' and kind='followup' and state='queued'")" = 1
+test "$("$psql" -At -c "select count(*) from app_sdr_jobs j join app_sdr_manual_messages h on h.member_id=j.member_id and h.unit_id=j.unit_id where j.member_id='99999999-9999-4999-8999-999999999993' and j.kind='followup' and h.state='sent' and abs(extract(epoch from (j.due_at-h.completed_at))-172800)<60")" = 1
+resumepost "$resume4" > "$work/resume4.json"
+python3 - "$work" <<'PYRESUME'
+import json,sys,pathlib
+p=pathlib.Path(sys.argv[1])
+g=lambda n:json.loads((p/(n+".json")).read_text())
+assert g("resume3")["resume"]=="scheduled" and g("resume3")["kind"]=="followup",g("resume3")
+assert g("resume3-replay")["resume"]=="already_active"
+assert g("resume4")["resume"]=="existing" and g("resume4")["kind"]=="activation",g("resume4")
+print("HUMAN_RESUME_FOLLOWUP_OK")
+PYRESUME
+# A previously scheduled return cancelled by human message is reused, not duplicated.
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_members set human_paused=true where id='99999999-9999-4999-8999-999999999993'; update app_sdr_jobs set state='cancelled',reason='human_message',completed_at=now() where member_id='99999999-9999-4999-8999-999999999993' and kind='followup';"
+resumepost "$resume3" > "$work/resume3-reuse.json"
+test "$("$psql" -At -c "select count(*) from app_sdr_jobs where member_id='99999999-9999-4999-8999-999999999993' and kind='followup'")" = 1
+test "$("$psql" -At -c "select state from app_sdr_jobs where member_id='99999999-9999-4999-8999-999999999993' and kind='followup'")" = queued
+# An inbound received while paused supersedes an old cancelled task.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+update app_sdr_members set human_paused=true where id='99999999-9999-4999-8999-999999999993';
+update app_sdr_jobs set state='cancelled',reason='inbound_received',completed_at=now() where member_id='99999999-9999-4999-8999-999999999993' and kind='followup';
+insert into app_sdr_inbound_messages(unit_id,member_id,session_name,provider_id,phone,body,received_at) values('11111111-1111-4111-8111-111111111111','99999999-9999-4999-8999-999999999993','star_sdr_11111111111141118111111111111111_abcdef0123456789','qa-resume-inbound','5511999993333','Quero mais informações',now());
+SQL
+resumepost "$resume3" > "$work/resume-inbound.json"
+test "$("$psql" -At -c "select kind from app_sdr_jobs where member_id='99999999-9999-4999-8999-999999999993' and state in ('queued','review')")" = inbound
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$before"
+echo HUMAN_RESUME_INBOUND_AND_REUSE_OK
+# Treat the restored inbound as already answered, and simulate a subsequent
+# confirmed manual reply. A cap or class deadline must not create another task.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+update app_sdr_jobs set state='done',completed_at=now() where member_id='99999999-9999-4999-8999-999999999993' and kind='inbound' and state in ('queued','review');
+update app_sdr_manual_messages set completed_at=now()+interval '1 second' where member_id='99999999-9999-4999-8999-999999999993' and state='sent';
+update app_sdr_members set human_paused=true where id='99999999-9999-4999-8999-999999999993';
+update app_sdr_agent_versions set max_followups=0 where id='66666666-6666-4666-8666-666666666666';
+SQL
+resumepost "$resume3" > "$work/resume-limit.json"
+test "$("$psql" -At -c "select count(*) from app_sdr_jobs where member_id='99999999-9999-4999-8999-999999999993' and state in ('queued','review')")" = 0
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+update app_sdr_agent_versions set max_followups=2 where id='66666666-6666-4666-8666-666666666666';
+update app_sdr_members set human_paused=true where id='99999999-9999-4999-8999-999999999993';
+update app_course_attendances set class_date=(now() at time zone 'America/Sao_Paulo')::date where id='44444444-4444-4444-8444-444444444444';
+SQL
+resumepost "$resume3" > "$work/resume-class-date.json"
+python3 - "$work" <<'PYRESUMEGUARD'
+import json,sys,pathlib
+p=pathlib.Path(sys.argv[1])
+assert json.loads((p/"resume-limit.json").read_text())["resume"]=="limit"
+assert json.loads((p/"resume-class-date.json").read_text())["resume"]=="class_date"
+print("HUMAN_RESUME_LIMIT_AND_CLASS_DATE_OK")
+PYRESUMEGUARD
+test "$("$psql" -At -c "select count(*) from app_sdr_jobs where member_id='99999999-9999-4999-8999-999999999993' and state in ('queued','review')")" = 0
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$before"
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"
