@@ -86,12 +86,14 @@ payload=$(python3 -c 'import json,time;print(json.dumps({"event":"messages.upser
 for n in 1 2; do curl -fsS -o /dev/null -w 'INBOUND=%{http_code}\n' -X POST -H 'Content-Type: application/json' --data "$payload" "http://127.0.0.1:$appport/api/webhooks/sdr-inbound?token=$(printf '%064d' 0 | tr 0 a)"; done
 test "$("$psql" -At -c "select count(*) from app_sdr_inbound_messages")" = 1
 echo HANDOFF; cron
+test "$("$psql" -At -c "select handoff_ack_state from app_sdr_dispatches where state='handoff'")" = sent
+test "$("$psql" -At -c "select count(*) from app_leads where observations like '%Última solicitação: Quero fazer a matrícula%' and observations like '%Resumo da IA:%'")" = 1
 test "$("$psql" -At -c "select count(*) from app_leads l join app_pipeline_columns p on p.id=l.pipeline_column_id where l.acquisition_channel_name_snapshot='SDR WhatsApp' and l.shared_queue and p.semantic_stage='Qualificado'")" = 1
 "$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_members set human_paused=false,updated_at=now() where id='99999999-9999-4999-8999-999999999992';"
 echo UNCERTAIN; cron
 echo NO_REPLAY; cron
 test "$("$psql" -At -c "select count(*) from app_sdr_dispatches where state='uncertain'")" = 1
-test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 2
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 3
 # Authenticated read-only UI routes using a session in the isolated database.
 "$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
 insert into app_sessions(user_id,token_hash,active_unit_id,expires_at)
@@ -112,7 +114,9 @@ assert get("kanban")["total"]==1
 t=get("thread")
 assert t["contact"]["state"]=="transferred"
 assert sum(x["kind"]=="inbound" for x in t["messages"])==1
-assert sum(x["kind"]=="outbound" for x in t["messages"])==1
+assert sum(x["kind"]=="outbound" for x in t["messages"])==2
+assert t["contact"]["handoff_ack_state"]=="sent"
+assert any("encaminhado à equipe comercial" in x["body"] for x in t["messages"] if x["kind"]=="outbound")
 assert sum(x["kind"]=="event" for x in t["messages"])==1
 m=get("metrics")
 assert [m[k] for k in ("imported","contacted","replied","qualified","transferred","enrolled","uncertain")]==[2,1,1,1,1,0,1],m
@@ -140,7 +144,7 @@ manual "$send3" >"$work/manual3.json"
 manual "$send3" >"$work/replay3.json"
 manual "$send4" >"$work/manual4.json"
 manual "$send4" >"$work/replay4.json"
-test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 4
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 5
 test "$("$psql" -At -c "select human_paused from app_sdr_members where id='99999999-9999-4999-8999-999999999993'")" = t
 test "$("$psql" -At -c "select state from app_sdr_jobs where member_id='99999999-9999-4999-8999-999999999993'")" = cancelled
 test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "$send3" -H 'Origin: https://untrusted.invalid' "$post")" = 403
@@ -164,7 +168,7 @@ assert get("uncertainthread")["contact"]["manual_attention"]["state"]=="uncertai
 print("MANUAL_CHAT_LEDGER_OK")
 PYMANUAL
 echo NO_AI_WHILE_HUMAN; cron
-test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 4
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 5
 # Uncertain manual delivery must block resume before reconciliation.
 resume4='{"unitId":"11111111-1111-4111-8111-111111111111","action":"resumeContact","campaignId":"77777777-7777-4777-8777-777777777777","contactId":"88888888-8888-4888-8888-888888888884"}'
 test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "$resume4" "http://127.0.0.1:$appport/api/sdr/operations")" = 409
@@ -213,7 +217,7 @@ test "$("$psql" -At -c "select count(*) from app_sdr_jobs j join app_sdr_members
 test "$("$psql" -At -c "select count(*) from app_sdr_preparation_batches")" = 1
 test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "${batch/true/false}" "$ops")" = 400
 echo BATCH_NO_SEND; cron
-test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 4
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 5
 # Enable the already prepared synthetic batch, and create a second independent unit.
 "$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
 update app_sdr_campaigns set status='planning',autonomous=true where id='77777777-7777-4777-8777-777777777778';
@@ -234,7 +238,7 @@ insert into app_sdr_inbound_messages(unit_id,member_id,session_name,provider_id,
  select unit_id,id,'star_sdr_11111111111141118111111111111112_abcdef0123456789','qa-priority-inbound',phone,'Quanto custa?',now() from app_sdr_members where campaign_id='77777777-7777-4777-8777-777777777779' and phone='5521980000010';
 SQL
 echo PARALLEL_UNITS; cron
-test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 8
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 9
 test "$("$psql" -At -c "select count(*) from app_sdr_dispatches where unit_id='11111111-1111-4111-8111-111111111112' and state='sent'")" = 2
 test "$("$psql" -At -c "select count(*) from app_sdr_dispatches d join app_sdr_jobs j on j.id=d.job_id where d.unit_id='11111111-1111-4111-8111-111111111112' and j.kind='inbound' and d.state='sent'")" = 1
 echo HOURLY_QUOTA_FIRST; cron
@@ -248,7 +252,7 @@ echo INDEPENDENT_QUOTA; cron
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 14
 echo BOTH_QUOTAS; cron
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 14
-test "$("$psql" -At -c "select count(*) from (select unit_id from app_sdr_dispatches where state in ('sent','uncertain') group by unit_id having count(*)=6) x")" = 2
+test "$("$psql" -At -c "select count(*) from (select unit_id from app_sdr_dispatches where state in ('sent','uncertain') or handoff_ack_state='sent' group by unit_id having count(*)=6) x")" = 2
 curl -fsS -b "$cookie" "$base&view=metrics" >"$work/capacity.json"
 python3 - "$work/capacity.json" <<'PYCAP'
 import json,sys
@@ -259,14 +263,14 @@ assert d["worker_last_run"] and d["worker_channel"]=="connected",d
 print("CAPACITY_METRICS_OK")
 PYCAP
 # Simulate time passing in the isolated ledger, then disconnect one channel.
-"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_dispatches set created_at=now()-interval '2 hours'; update app_sdr_whatsapp_connections set session_name='star_sdr_11111111111141118111111111111112_deadbeefdeadbeef' where unit_id='11111111-1111-4111-8111-111111111112';"
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_dispatches set created_at=now()-interval '2 hours',handoff_ack_attempt_at=case when handoff_ack_attempt_at is not null then now()-interval '2 hours' else null end; update app_sdr_whatsapp_connections set session_name='star_sdr_11111111111141118111111111111112_deadbeefdeadbeef' where unit_id='11111111-1111-4111-8111-111111111112';"
 echo DISCONNECTED_UNIT_ISOLATED; cron
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 16
 test "$("$psql" -At -c "select channel_state from app_sdr_worker_state where unit_id='11111111-1111-4111-8111-111111111112'")" = disconnected
 echo UNIT_QUEUES_QUOTA_PRIORITY_OK
 # Fail the model before any send; prove bounded retries and isolation from other jobs.
 "$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
-update app_sdr_dispatches set created_at=now()-interval '2 hours';
+update app_sdr_dispatches set created_at=now()-interval '2 hours',handoff_ack_attempt_at=case when handoff_ack_attempt_at is not null then now()-interval '2 hours' else null end;
 with candidate as (
  select j.id from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
  where j.unit_id='11111111-1111-4111-8111-111111111111' and j.state='review' and j.kind='activation' and m.campaign_id='77777777-7777-4777-8777-777777777778' order by j.id limit 1
@@ -306,7 +310,7 @@ over=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);d["settings"]["hour
 test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -X POST -o /dev/null -w '%{http_code}' --data "$over" "$control")" = 400
 controlpost "$policy" >"$work/control-paused.json"
 test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -X POST -o /dev/null -w '%{http_code}' --data "$policy" "$control")" = 409
-"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_dispatches set created_at=now()-interval '2 hours'; update app_sdr_whatsapp_connections set session_name='star_sdr_11111111111141118111111111111112_abcdef0123456789' where unit_id='11111111-1111-4111-8111-111111111112';"
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_dispatches set created_at=now()-interval '2 hours',handoff_ack_attempt_at=case when handoff_ack_attempt_at is not null then now()-interval '2 hours' else null end; update app_sdr_whatsapp_connections set session_name='star_sdr_11111111111141118111111111111112_abcdef0123456789' where unit_id='11111111-1111-4111-8111-111111111112';"
 before=$(wc -l < "$work/sends.jsonl" | tr -d ' ')
 echo CONTROL_PAUSE_UNIT_ONLY; cron
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+2))"
@@ -393,5 +397,46 @@ print("HUMAN_RESUME_LIMIT_AND_CLASS_DATE_OK")
 PYRESUMEGUARD
 test "$("$psql" -At -c "select count(*) from app_sdr_jobs where member_id='99999999-9999-4999-8999-999999999993' and state in ('queued','review')")" = 0
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$before"
+# Confirmation is separate from CRM transfer. Exhausted quota must not lose the lead;
+# uncertain provider response must not re-send, and existing lead notes must survive.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+update app_sdr_campaigns set status='paused',autonomous=false where id='77777777-7777-4777-8777-777777777778';
+update app_sdr_members set human_paused=true where campaign_id='77777777-7777-4777-8777-777777777777' and state not in ('qualified','closed');
+update app_course_attendances set class_date=current_date+10 where id='44444444-4444-4444-8444-444444444444';
+insert into app_sdr_list_contacts(id,unit_id,list_id,full_name,phone,source_row,state,reason) values
+('88888888-8888-4888-8888-888888888885','11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555','QA limite','5511999985555',5,'conversation','qa'),
+('88888888-8888-4888-8888-888888888886','11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555','QA incerto','5511999984444',6,'conversation','qa');
+insert into app_sdr_members(id,unit_id,campaign_id,contact_id,phone,permission_ref,state,human_paused) values
+('99999999-9999-4999-8999-999999999995','11111111-1111-4111-8111-111111111111','77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888885','5511999985555','Permissão fictícia de teste','conversation',false),
+('99999999-9999-4999-8999-999999999996','11111111-1111-4111-8111-111111111111','77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888886','5511999984444','Permissão fictícia de teste','conversation',true);
+insert into app_leads(id,unit_id,full_name,phone,stage,observations,shared_queue) values('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa86','11111111-1111-4111-8111-111111111111','QA incerto','5511999984444','Em contato','Anotação anterior preservada',true);
+insert into app_sdr_inbound_messages(unit_id,member_id,session_name,provider_id,phone,body,received_at)
+ select unit_id,id,'star_sdr_11111111111141118111111111111111_abcdef0123456789','qa-handoff-'||phone,phone,'Quero fazer a matrícula',now() from app_sdr_members where id in ('99999999-9999-4999-8999-999999999995','99999999-9999-4999-8999-999999999996');
+insert into app_sdr_jobs(unit_id,member_id,kind,due_at) select unit_id,id,'inbound',now() from app_sdr_members where id in ('99999999-9999-4999-8999-999999999995','99999999-9999-4999-8999-999999999996');
+SQL
+before=$(wc -l < "$work/sends.jsonl" | tr -d ' ')
+echo HANDOFF_QUOTA; cron
+test "$("$psql" -At -c "select handoff_ack_state from app_sdr_dispatches where member_id='99999999-9999-4999-8999-999999999995'")" = not_sent
+test "$("$psql" -At -c "select state from app_sdr_list_contacts where id='88888888-8888-4888-8888-888888888885'")" = transferred
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$before"
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_dispatches set created_at=now()-interval '2 hours',handoff_ack_attempt_at=case when handoff_ack_attempt_at is not null then now()-interval '2 hours' else null end; update app_sdr_members set human_paused=false where id='99999999-9999-4999-8999-999999999996';"
+echo HANDOFF_UNCERTAIN; cron
+test "$("$psql" -At -c "select handoff_ack_state from app_sdr_dispatches where member_id='99999999-9999-4999-8999-999999999996'")" = uncertain
+test "$("$psql" -At -c "select count(*) from app_leads where phone='5511999984444' and id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa86' and stage='Qualificado' and observations like 'Anotação anterior preservada%' and observations like '%Resumo da IA:%'")" = 1
+test "$("$psql" -At -c "select state from app_sdr_list_contacts where id='88888888-8888-4888-8888-888888888886'")" = transferred
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+1))"
+echo HANDOFF_NO_REPLAY; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+1))"
+test "$("$psql" -At -c "select count(*) from app_sdr_jobs where member_id in ('99999999-9999-4999-8999-999999999995','99999999-9999-4999-8999-999999999996') and state in ('queued','review')")" = 0
+curl -fsS -b "$cookie" "$base&view=thread&member=99999999-9999-4999-8999-999999999996" > "$work/handoff-uncertain.json"
+python3 - "$work/handoff-uncertain.json" <<'PYACK'
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d["contact"]["handoff_ack_state"]=="uncertain"
+assert d["contact"]["state"]=="transferred"
+assert any("Confirmação de encaminhamento incerta" in x["body"] for x in d["messages"])
+assert not any(x["kind"]=="outbound" for x in d["messages"])
+print("HANDOFF_FAILURE_AND_CONTEXT_OK")
+PYACK
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"

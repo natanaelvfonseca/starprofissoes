@@ -9,6 +9,7 @@ import {automaticFollowup,confirmedProviderMessage} from "@/lib/sdr-autonomous";
 import {effectiveSdrControl,sdrControlWindow,type SdrControl} from "@/lib/sdr-control";
 import {readSdrControl} from "@/lib/server/sdr-control";
 import {sdrCapacity,SDR_RETRY_LIMIT,sdrRetryDelay} from "@/lib/sdr-capacity";
+import {redactOperationalText} from "@/lib/sdr-attendance";
 import {sdrDecisionSchema,type SdrDecision} from "@/lib/sdr-intelligence";
 async function finish(c:PoolClient,j:any,unit:string,jobId:string,decision:SdrDecision,outcome:string,body:string,policy:SdrControl){
  const count=await c.query("select count(*)::int n from app_sdr_jobs where unit_id=$1 and member_id=$2 and kind='followup'",[unit,j.member_id]);
@@ -43,15 +44,20 @@ async function eligible(c:PoolClient,unit:string,jobId:string,requestId:string){
 }
 async function handoff(c:PoolClient,unit:string,j:any,decision:SdrDecision){
  // Reuse a single compatible, unassigned CRM record; do not overwrite other courses or owners.
+ const recent=await c.query("select body from app_sdr_inbound_messages where unit_id=$1 and member_id=$2 order by received_at desc,id desc limit 1",[unit,j.member_id]);
+ const context=["Encaminhamento SDR WhatsApp", "Curso: "+j.course_name+" | Turma: "+j.city+"/"+j.class_state+" · "+j.class_date,
+ "Valor cadastrado: R$ "+j.price, "Resumo da IA: "+redactOperationalText(decision.summary,j.full_name),
+ ...(recent.rowCount?["Última solicitação: "+redactOperationalText(recent.rows[0].body,j.full_name).slice(0,500)]:[]),
+ "Próximo passo: consultor assumir a negociação e confirmar condições comerciais."].join("\n");
  const matches=await c.query("select id,attendance_id,course_id,stage,created_by,shared_queue from app_leads where unit_id=$1 and (regexp_replace(phone,'[^0-9]','','g') in ($2,$3) or regexp_replace(coalesce(phone2,''),'[^0-9]','','g') in ($2,$3)) for update",[unit,j.phone,j.phone.slice(2)]);
  if(matches.rows.length>1)return null;
  const lead=matches.rows[0];
  if(lead){
   if(lead.stage==="Matriculado"||(lead.created_by&&!lead.shared_queue)||(lead.attendance_id&&lead.attendance_id!==j.attendance_id)||(lead.course_id&&lead.course_id!==j.course_id))return null;
-  await c.query("update app_leads set shared_queue=true,attendance_id=coalesce(attendance_id,$3),course_id=coalesce(course_id,$4),course_name_snapshot=coalesce(course_name_snapshot,$5),course_value_snapshot=coalesce(course_value_snapshot,$6),updated_at=now() where unit_id=$1 and id=$2",[unit,lead.id,j.attendance_id,j.course_id,j.course_name,j.price]);
+  await c.query("update app_leads set shared_queue=true,attendance_id=coalesce(attendance_id,$3),course_id=coalesce(course_id,$4),course_name_snapshot=coalesce(course_name_snapshot,$5),course_value_snapshot=coalesce(course_value_snapshot,$6),observations=concat_ws(E'\\n\\n',nullif(observations,''),$7::text),first_contact_at=coalesce(first_contact_at,now()),stage=case when stage in ('Novo lead','Em contato') then 'Qualificado' else stage end,pipeline_column_id=case when stage in ('Novo lead','Em contato') then coalesce((select id from app_pipeline_columns where unit_id=$1 and pipeline_type='leads' and semantic_stage='Qualificado' order by position limit 1),pipeline_column_id) else pipeline_column_id end,updated_at=now() where unit_id=$1 and id=$2",[unit,lead.id,j.attendance_id,j.course_id,j.course_name,j.price,context]);
   return lead.id as string;
  }
- const inserted=await c.query("insert into app_leads(unit_id,attendance_id,full_name,phone,city,course_id,course_name_snapshot,course_value_snapshot,acquisition_channel_name_snapshot,observations,shared_queue,stage,first_contact_at,pipeline_column_id) values($1,$2,$3,$4,$5,$6,$7,$8,'SDR WhatsApp',$9,true,'Qualificado',now(),(select id from app_pipeline_columns where unit_id=$1 and pipeline_type='leads' and semantic_stage='Qualificado' order by position limit 1)) returning id",[unit,j.attendance_id,j.full_name,j.phone,j.city+" - "+j.class_state,j.course_id,j.course_name,j.price,"SDR: "+decision.summary]);
+ const inserted=await c.query("insert into app_leads(unit_id,attendance_id,full_name,phone,city,course_id,course_name_snapshot,course_value_snapshot,acquisition_channel_name_snapshot,observations,shared_queue,stage,first_contact_at,pipeline_column_id) values($1,$2,$3,$4,$5,$6,$7,$8,'SDR WhatsApp',$9,true,'Qualificado',now(),(select id from app_pipeline_columns where unit_id=$1 and pipeline_type='leads' and semantic_stage='Qualificado' order by position limit 1)) returning id",[unit,j.attendance_id,j.full_name,j.phone,j.city+" - "+j.class_state,j.course_id,j.course_name,j.price,context]);
  return inserted.rows[0].id as string;
 }
 let schedulerSchema:Promise<void>|null=null;
@@ -75,8 +81,58 @@ async function assertLease(c:PoolClient,unit:string,lease:string){
  if(!r.rowCount)throw Error("worker_lease_lost");
 }
 async function hasCapacity(c:PoolClient,unit:string,limit:number){
- const r=await c.query("select count(*)::int n from app_sdr_dispatches where unit_id=$1 and state in ('reserved','sent','uncertain','resolved') and created_at>now()-interval '1 hour'",[unit]);
+ const r=await c.query("select count(*)::int n from app_sdr_dispatches where unit_id=$1 and ((state in ('reserved','sent','uncertain','resolved') and created_at>now()-interval '1 hour') or handoff_ack_attempt_at>now()-interval '1 hour')",[unit]);
  return r.rows[0].n<limit;
+}
+const HANDOFF_ACK="Seu atendimento foi encaminhado à equipe comercial da Star Profissões. Um consultor poderá dar continuidade e esclarecer suas dúvidas por aqui ou pelo canal de atendimento da escola.";
+// The CRM transfer commits first. A separate one-shot reservation protects the
+// confirmation from duplication, including a crash or ambiguous provider response.
+async function confirmHandoff(unit:string,jobId:string,lease:string){
+ let attempted=false;
+ const blocked=async(reason:string)=>{await queryDb("update app_sdr_dispatches set handoff_ack_state='not_sent',handoff_ack_reason=$3,handoff_ack_completed_at=now() where unit_id=$1 and job_id=$2 and handoff_ack_state in ('pending','reserved')",[unit,jobId,reason]);return false};
+ async function check(c:PoolClient,phase:"pending"|"reserved"){
+  await unitLock(c,unit);await requireUnlocked(c,unit);await assertLease(c,unit,lease);
+  const {settings:policy}=await readSdrControl(unit,c);
+  if(!sdrControlWindow(new Date(),policy)||!await hasCapacity(c,unit,policy.hourlyAttempts+(phase==="reserved"?1:0)))throw Error("policy_limit");
+  const r=await c.query(`select d.handoff_ack_body body,m.phone,ch.session_name
+   from app_sdr_dispatches d join app_sdr_members m on m.id=d.member_id and m.unit_id=d.unit_id
+   join app_sdr_list_contacts x on x.id=m.contact_id and x.unit_id=m.unit_id
+   join app_sdr_campaigns p on p.id=m.campaign_id and p.unit_id=m.unit_id
+   join app_sdr_whatsapp_connections ch on ch.unit_id=m.unit_id
+   join app_leads l on l.id=x.crm_lead_id and l.unit_id=x.unit_id
+   where d.unit_id=$1 and d.job_id=$2 and d.state='handoff' and d.handoff_ack_state=$3
+   and m.state='qualified' and not m.human_paused and x.state='transferred' and p.status='planning' and p.autonomous
+   and ch.enabled and ch.webhook_configured_at is not null and l.shared_queue and l.stage<>'Matriculado'
+   and not exists(select 1 from app_sdr_suppressions s where s.unit_id=m.unit_id and s.phone=m.phone)
+   and not exists(select 1 from app_sdr_inbound_messages i where i.unit_id=m.unit_id and i.member_id=m.id and i.created_at>d.completed_at)
+   for update of d,m for share of ch,l`,[unit,jobId,phase]);
+  if(!r.rowCount)throw Error("handoff_changed");
+  const row=r.rows[0];await assertOwned(c,unit,row.session_name);return row;
+ }
+ try{
+  await withTransaction(async c=>{
+   await check(c,"pending");
+   await c.query("update app_sdr_dispatches set handoff_ack_state='reserved',handoff_ack_attempt_at=now() where unit_id=$1 and job_id=$2",[unit,jobId]);
+  });
+  return await withTransaction(async c=>{
+   const row=await check(c,"reserved");
+   if(await state(row.session_name,5000)!=="connected")throw Error("disconnected");
+   const payload=process.env.EVOLUTION_TEXT_PAYLOAD_MODE==="legacy"?{number:row.phone,textMessage:{text:row.body}}:{number:row.phone,text:row.body};
+   attempted=true;
+   const response=await requestEvolution("/message/sendText/"+encodeURIComponent(row.session_name),{method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
+   const providerId=confirmedProviderMessage(response);if(!providerId)throw Error("unconfirmed_provider");
+   await c.query("update app_sdr_dispatches set handoff_ack_state='sent',handoff_ack_provider_id=$3,handoff_ack_completed_at=now() where unit_id=$1 and job_id=$2",[unit,jobId,providerId]);
+   return true;
+  });
+ }catch(e){
+  if(attempted){
+   await queryDb("update app_sdr_dispatches set handoff_ack_state='uncertain',handoff_ack_reason='verify_before_retry',handoff_ack_completed_at=now() where unit_id=$1 and job_id=$2 and handoff_ack_state='reserved'",[unit,jobId]).catch(()=>undefined);
+   return false;
+  }
+  // Even a quota or disconnect must not undo the transfer. Show the consultant
+  // that a confirmation was not sent; never schedule a delayed surprise message.
+  return blocked(e instanceof Error&&["policy_limit","handoff_changed","disconnected"].includes(e.message)?e.message:"not_attempted").catch(()=>false);
+ }
 }
 async function processOne(item:{unit_id:string;id:string;message:string},lease:string){
  const unit=item.unit_id,jobId=item.id,requestId=randomUUID(),token=randomUUID();
@@ -96,8 +152,11 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
     if(decision.action==="close"&&j.kind==="inbound")await c.query("insert into app_sdr_suppressions(unit_id,phone,reason) values($1,$2,'agent_closed_inbound') on conflict do nothing",[unit,j.phone]);
     if(lead)await c.query("update app_sdr_list_contacts set crm_lead_id=$3 where unit_id=$1 and id=$2",[unit,j.contact_id,lead]);
     await finish(c,j,unit,jobId,decision,outcome,lead?"Transferido ao CRM: "+decision.summary:decision.summary,policy);
-    if(lead)await c.query("update app_sdr_list_contacts set state='transferred',reason='auto_handoff' where unit_id=$1 and id=$2",[unit,j.contact_id]);
-    return decision.action==="handoff"?"handoff":"closed";
+    if(lead){
+     await c.query("update app_sdr_list_contacts set state='transferred',reason='auto_handoff' where unit_id=$1 and id=$2",[unit,j.contact_id]);
+     await c.query("update app_sdr_dispatches set handoff_ack_state='pending',handoff_ack_body=$3 where unit_id=$1 and job_id=$2",[unit,jobId,HANDOFF_ACK]);
+    }
+    return decision.action==="handoff"?(lead?"handoff":"handoff_manual"):"closed";
    }
    const ch=await c.query("select session_name from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null for share",[unit]);
    if(!ch.rowCount)return "skipped";
@@ -107,7 +166,11 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
    const r=await c.query("insert into app_sdr_dispatches(job_id,unit_id,member_id,request_id,token,state,body) values($1,$2,$3,$4,$5,'reserved',$6) on conflict do nothing returning job_id",[jobId,unit,j.member_id,requestId,token,decision.reply]);
    return r.rowCount?"reserved":"skipped";
   });
-  if(result!=="reserved")return {processed:1,sent:0,handoff:result==="handoff"?1:0,failed:0,limited:result==="limited"?1:0};
+  if(result==="handoff"){
+   const confirmed=await confirmHandoff(unit,jobId,lease);
+   return {processed:1,sent:confirmed?1:0,handoff:1,failed:0,limited:0};
+  }
+  if(result!=="reserved")return {processed:1,sent:0,handoff:result==="handoff_manual"?1:0,failed:0,limited:result==="limited"?1:0};
   reserved=true;
   // Reservation is durable before contacting the provider. Recheck under the same unit lock used by inbound/pause.
   const sent=await withTransaction(async c=>{
@@ -143,6 +206,7 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
 export async function runSdrAutonomous(){
  await ensureSdrScheduler();
  await queryDb("update app_sdr_dispatches set state='uncertain',reason='interrupted',completed_at=now() where state='reserved' and created_at<now()-interval '3 minutes'");
+ await queryDb("update app_sdr_dispatches set handoff_ack_state=case when handoff_ack_state='reserved' then 'uncertain' else 'not_sent' end,handoff_ack_reason='interrupted',handoff_ack_completed_at=now() where handoff_ack_state in ('pending','reserved') and coalesce(handoff_ack_attempt_at,completed_at)<now()-interval '3 minutes'");
  await queryDb("update app_sdr_manual_messages set state='uncertain',reason='interrupted',completed_at=now() where state='reserved' and created_at<now()-interval '3 minutes'");
  const config=sdrCapacity(process.env),total=zero();
 
@@ -194,7 +258,7 @@ export async function runSdrAutonomous(){
      and not exists(select 1 from app_sdr_dispatches d where d.job_id=j.id or (d.unit_id=j.unit_id and d.member_id=m.id and d.state in ('reserved','uncertain')))
      and not exists(select 1 from app_sdr_manual_messages h where h.unit_id=m.unit_id and h.member_id=m.id and h.state in ('reserved','uncertain'))
      and not exists(select 1 from app_sdr_response_drafts d where d.job_id=j.id and d.created_at>now()-interval '90 seconds')
-     and (j.kind='inbound' or (select count(*) from app_sdr_dispatches d where d.unit_id=j.unit_id and d.state in ('reserved','sent','uncertain','resolved') and d.created_at>now()-interval '1 hour')<$2)
+     and (j.kind='inbound' or (select count(*) from app_sdr_dispatches d where d.unit_id=j.unit_id and ((d.state in ('reserved','sent','uncertain','resolved') and d.created_at>now()-interval '1 hour') or d.handoff_ack_attempt_at>now()-interval '1 hour'))<$2)
      order by case j.kind when 'inbound' then 0 when 'followup' then 1 else 2 end,j.due_at,j.id limit 1`,[u.unit_id,policy.hourlyAttempts]);
     const item=candidates.rows[0];if(!item)break;
     const r=await processOne(item,lease);

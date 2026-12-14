@@ -11,7 +11,7 @@ let schema:Promise<void>|null=null;
 export function ensureSdrOperations(){
  return schema??=(async()=>{
  await ensureSdrIntelligence();await ensureSystemSettingsSchema();
- await ensureRuntimeSchema("sdr-operations-v6",`
+ await ensureRuntimeSchema("sdr-operations-v7",`
  create table if not exists app_sdr_campaigns(
  id uuid primary key default gen_random_uuid(),unit_id uuid not null references app_units(id),
  list_id uuid not null,agent_version_id uuid not null,status text not null default 'draft' check(status in ('draft','planning','paused','closed')),
@@ -54,6 +54,13 @@ export function ensureSdrOperations(){
     created_at timestamptz not null default now(),completed_at timestamptz,
     foreign key(unit_id,member_id) references app_sdr_members(unit_id,id)
    );
+   alter table app_sdr_dispatches add column if not exists handoff_ack_state text check(handoff_ack_state in ('pending','reserved','sent','uncertain','not_sent'));
+   alter table app_sdr_dispatches add column if not exists handoff_ack_body text;
+   alter table app_sdr_dispatches add column if not exists handoff_ack_provider_id text;
+   alter table app_sdr_dispatches add column if not exists handoff_ack_attempt_at timestamptz;
+   alter table app_sdr_dispatches add column if not exists handoff_ack_completed_at timestamptz;
+   alter table app_sdr_dispatches add column if not exists handoff_ack_reason text;
+   create index if not exists app_sdr_ack_hourly on app_sdr_dispatches(unit_id,handoff_ack_attempt_at) where handoff_ack_attempt_at is not null;
    create index if not exists app_sdr_dispatch_member on app_sdr_dispatches(unit_id,member_id,created_at desc);
 
  create table if not exists app_sdr_manual_messages(
