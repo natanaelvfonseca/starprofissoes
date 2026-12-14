@@ -11,6 +11,6 @@ test("SDR só admite instância dedicada à unidade exata",()=>{
  assert.equal(isSdrChannelName(null,unit),false);
 });
 test("ações do canal não incluem envio nem configuração de webhook",()=>{
- for(const action of ["start","stop","enableInbound"])assert.equal(isSdrConnectionAction(action),true);
- for(const action of ["send","webhook","delete",null])assert.equal(isSdrConnectionAction(action),false);
+ for(const action of ["start","stop"])assert.equal(isSdrConnectionAction(action),true);
+ for(const action of ["send","webhook","enableInbound","delete",null])assert.equal(isSdrConnectionAction(action),false);
 });

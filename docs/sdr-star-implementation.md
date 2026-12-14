@@ -54,9 +54,11 @@
 - Respeita bloqueio global/unidade nas ações externas, serializa operações e não cria webhook nem envia mensagens. Pareamento real exige número dedicado e leitura do QR por operador autorizado.
 
 ### Recebimento SDR (webhook isolado)
-- Ativação explícita após pareamento, token aleatório exclusivo da sessão, autenticação, limite do corpo, somente eventos de texto de JID telefônico verificável.
+- Configuração automática na conexão, com reconciliação das sessões existentes pelo cron, token aleatório exclusivo da sessão, autenticação, limite do corpo, somente eventos de texto de JID telefônico verificável.
 - Vincula exclusivamente aos membros aprovados da unidade; não importa leads desconhecidos, ignora mensagens próprias, grupos e LIDs não resolvidos.
 - Deduplicação transacional por sessão/telefone/ID, memória operacional, invalidacão de propostas antigas, cancelamento de tarefas de silêncio e nova revisão inbound; pausas e bloqueios mantêm a fila sem despacho.
 - Opt-out determinístico bloqueia novas abordagens mesmo durante pausas; nenhum envio ou chamada automática ao modelo neste estágio.
 
 - Endpoint POST /api/cron/sdr-review protegido pelo CRON_SECRET prepara tarefas vencidas de campanhas em planejamento, com lotes limitados e revalidação de bloqueio/eligibilidade. Não chama a IA nem envia mensagens.
+
+- A interface não possui ação de ativação de recebimento: o servidor configura o webhook e repete falhas pelo cron, preservando o isolamento por unidade.

@@ -4,7 +4,7 @@ import {ensureRuntimeSchema, queryDb, withTransaction} from "@/lib/server/db";
 import {requestEvolution, isEvolutionConfigured, EvolutionRequestError} from "@/lib/server/evolution-client";
 import {evolutionConnectionState, evolutionQrCodeFrom} from "@/lib/evolution-connection";
 import {isSdrChannelName} from "@/lib/sdr-channel";
-import {requireUnlocked} from "@/lib/server/sdr-operations";
+import {ensureSdrOperations, requireUnlocked} from "@/lib/server/sdr-operations";
 import {SdrError} from "@/lib/server/sdr";
 
 type Channel = QueryResultRow & {unit_id:string; session_name:string; enabled:boolean; webhook_token:string|null; webhook_configured_at:string|null};
@@ -65,17 +65,17 @@ async function assertOwned(c:PoolClient,unit:string,name:string){
 }
 export async function connectionStatus(unit:string){
   const row=await readChannel(unit);
-  const base={configured:isEvolutionConfigured(),hasSession:!!row,status:"NOT_CONNECTED",connected:false,phoneNumber:null as string|null,qrReady:false,messageSendingEnabled:false,inboundEnabled:!!row?.enabled&&!!row.webhook_configured_at};
+  const base={configured:isEvolutionConfigured(),hasSession:!!row,status:"NOT_CONNECTED",connected:false,phoneNumber:null as string|null,qrReady:false,messageSendingEnabled:false,inboundEnabled:false};
   if(!row||!base.configured)return base;
   if(!row.enabled)return {...base,status:"STOPPED"};
   try{
     const current=await state(row.session_name);
-    if(current==="connected")return {...base,status:"WORKING",connected:true,phoneNumber:await remotePhone(row.session_name).catch(()=>null)};
+    if(current==="connected")return {...base,status:"WORKING",connected:true,inboundEnabled:!!row.webhook_configured_at,phoneNumber:await remotePhone(row.session_name).catch(()=>null)};
     return {...base,status:current==="missing"?"NOT_CONNECTED":"SCAN_QR_CODE",qrReady:current!=="missing"};
   }catch{return {...base,status:"UNAVAILABLE"}}
 }
 export async function startConnection(unit:string,actor:string){
-  await ensureSdrChannelSchema();
+  await ensureSdrOperations();await ensureSdrChannelSchema();
   if(!isEvolutionConfigured())throw new SdrError("Evolution API não configurada no servidor.",503);
   // Persist the name before any remote side effect, so retry after an uncertain response uses the same name.
   await withTransaction(async c=>{
@@ -90,10 +90,11 @@ export async function startConnection(unit:string,actor:string){
     await assertOwned(c,unit,name);
     const current=await state(name);
     if(current==="missing")await post("/instance/create",{instanceName:name,token:"",qrcode:true,integration:"WHATSAPP-BAILEYS",groupsIgnore:true,rejectCall:false});
-    // Pairing only; inbound activation is an explicit separate operation.
+    // Reconcile the inbound webhook automatically on pairing or reconnect.
     if(current!=="connected")await requestEvolution("/instance/connect/"+path(name));
-    await c.query("update app_sdr_whatsapp_connections set enabled=true,updated_at=now() where unit_id=$1",[unit]);
+    await c.query("update app_sdr_whatsapp_connections set enabled=true,webhook_configured_at=null,updated_at=now() where unit_id=$1",[unit]);
   });
+  await configureInbound(unit).catch(()=>false);
   return connectionStatus(unit);
 }
 export async function stopConnection(unit:string){
@@ -129,28 +130,45 @@ export async function connectionQr(unit:string){
   });
 }
 
-export async function enableInbound(unit:string){
+async function configureInbound(unit:string){
   await ensureSdrChannelSchema();
   // Persist the secret first, so a retry after an uncertain provider response is safe.
   await withTransaction(async c=>{
     await lock(c,unit);
     const r=await c.query<Channel>("select * from app_sdr_whatsapp_connections where unit_id=$1 for update",[unit]);
     const row=r.rows[0];
-    if(!row?.enabled)throw new SdrError("Conecte o WhatsApp SDR primeiro.",409);
+    if(!row?.enabled||row.webhook_configured_at)return;
     await assertOwned(c,unit,row.session_name);
-    if(await state(row.session_name)!=="connected")throw new SdrError("Conecte o aparelho pelo QR Code primeiro.",409);
+    if(await state(row.session_name)==="missing")return;
     await c.query("update app_sdr_whatsapp_connections set webhook_token=coalesce(webhook_token,$2) where unit_id=$1",[unit,randomBytes(32).toString("hex")]);
   });
-  await withTransaction(async c=>{
+  return withTransaction(async c=>{
     await lock(c,unit);
     const r=await c.query<Channel>("select * from app_sdr_whatsapp_connections where unit_id=$1 for update",[unit]);
     const row=r.rows[0];
-    if(!row?.enabled||!row.webhook_token)throw new SdrError("Canal indisponível.",409);
+    if(!row?.enabled||!row.webhook_token||row.webhook_configured_at)return false;
     await assertOwned(c,unit,row.session_name);
-    if(await state(row.session_name)!=="connected")throw new SdrError("WhatsApp desconectado.",409);
+    if(await state(row.session_name)==="missing")return false;
     const url="https://crm.starprofissoes.com.br/api/webhooks/sdr-inbound?token="+encodeURIComponent(row.webhook_token);
     await post("/webhook/set/"+path(row.session_name),{webhook:{enabled:true,url,byEvents:false,base64:false,events:["MESSAGES_UPSERT"]}});
     await c.query("update app_sdr_whatsapp_connections set webhook_configured_at=now(),updated_at=now() where unit_id=$1",[unit]);
+    return true;
   });
-  return connectionStatus(unit);
+}
+
+export async function reconcileSdrInbound(){
+  await ensureSdrOperations();await ensureSdrChannelSchema();
+  if(!isEvolutionConfigured())return {pending:0,configured:0,failed:0};
+  const rows=await queryDb<{unit_id:string}>(`
+    select ch.unit_id from app_sdr_whatsapp_connections ch
+    where ch.enabled and ch.webhook_configured_at is null
+      and exists(select 1 from app_system_settings s where s.key='system_locked' and s.value='false')
+      and not exists(select 1 from app_system_settings s where s.key='system_locked_unit:'||ch.unit_id::text and s.value<>'false')
+    order by ch.updated_at,ch.unit_id limit 10`);
+  let configured=0,failed=0;
+  for(const row of rows.rows){
+    try{if(await configureInbound(row.unit_id))configured++}
+    catch{failed++}
+  }
+  return {pending:rows.rows.length,configured,failed};
 }
