@@ -18,3 +18,11 @@ test("API aceita somente solicitação de proposta, não disparo",()=>{
  assert.equal(sdrDraftInput.safeParse({jobId:id,requestId:id,message:"",reviewed:true,send:true}).success,false);
  assert.equal(sdrDraftInput.safeParse({jobId:id,requestId:id,message:""}).success,false);
 });
+test("retorno proibido não promete agendamento ao lead",()=>{
+ const d:SdrDecision={reply:"Volto daqui a sete dias!",action:"followup",interest:"medium",summary:"Pediu retorno",nextFollowupHours:168,evidence:[]};
+ const safe=constrainOperationalDecision(d,false);
+ assert.equal(safe.action,"reply");
+ assert.match(safe.reply,/Não consigo agendar/);
+ assert.equal(safe.nextFollowupHours,null);
+ assert.match(safe.summary,/Retorno não agendado/);
+});

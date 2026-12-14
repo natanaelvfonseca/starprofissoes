@@ -7,6 +7,6 @@ export function redactOperationalText(value:string,name:string){
  return redactScenario(escaped?value.replace(new RegExp(escaped,"gi"),"[nome removido]"):value);
 }
 export function constrainOperationalDecision(d:SdrDecision,allowedFollowup:boolean):SdrDecision{
- if(d.action==="followup"&&!allowedFollowup)return {...d,action:"reply",nextFollowupHours:null};
+ if(d.action==="followup"&&!allowedFollowup)return {...d,reply:"Entendi. Não consigo agendar outro retorno automático para esta turma. Se desejar, posso encaminhar sua solicitação a um consultor.",action:"reply",nextFollowupHours:null,summary:(d.summary+" Retorno não agendado: limite ou data da turma.").slice(0,1500),evidence:[]};
  return d;
 }

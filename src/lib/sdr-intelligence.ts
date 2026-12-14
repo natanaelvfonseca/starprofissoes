@@ -15,8 +15,11 @@ export function redactScenario(value:string){
 }
 export function stopDecision(text:string):SdrDecision|null{
  const t=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
- if(/\b(?:nao (?:me (?:chame|procure|mande)|quero (?:receber|mais mensagens)|tenho interesse)|pare de (?:enviar|mandar|me contatar)|remov[ae] meu numero|numero errado|descadastrar|sem interesse)\b/.test(t)||/^(?:sair|parar|stop|nao quero)[.! ]*$/.test(t))return {reply:"Entendido. Não enviaremos novas mensagens comerciais.",action:"close",interest:"low",summary:"Solicitação de encerramento ou ausência de interesse.",nextFollowupHours:null,evidence:[]};
- if(/\b(?:atendente humano|falar com (?:um humano|uma pessoa|um consultor|a secretaria)|sou menor|menor de idade)\b/.test(t))return {reply:"Entendido. Vou encaminhar sua solicitação para atendimento humano.",action:"handoff",interest:"unknown",summary:"Solicitação de atendimento humano ou situação que exige revisão.",nextFollowupHours:null,evidence:[]};
+ const explicitOptOut=/\b(?:nao (?:me (?:chame|procure|contate|mande (?:mais )?mensagens|envie (?:mais )?mensagens)|quero (?:mais mensagens|receber (?:mais )?mensagens)|quero mais receber mensagens|mandem mais mensagens|enviem mais mensagens)|pare de (?:enviar|mandar) (?:mensagens|whatsapp)|pare de me contatar|remov[ae] meu numero|numero errado|descadastrar)\b/.test(t);
+ const refusal=/^(?:nao tenho interesse(?: (?:no|nesse|neste) curso)?|sem interesse|nao quero|sair|parar|stop)(?:[\s.,!;]*(?:obrigad[oa]|valeu|por favor))?[\s.!]*$/.test(t);
+ if(explicitOptOut||refusal)return {reply:"Entendido. Não enviaremos novas mensagens comerciais.",action:"close",interest:"low",summary:"Solicitação de encerramento ou ausência de interesse.",nextFollowupHours:null,evidence:[]};
+ const minor=/\b(?:sou de menor|sou menor|menor de idade)\b/.test(t)||/\b(?:tenho|estou com|vou fazer|vou completar) (?:[0-9]|1[0-7]) anos\b(?!\s+de\s)/.test(t);
+ if(minor||/\b(?:atendente humano|falar com (?:um humano|uma pessoa|um consultor|a secretaria))\b/.test(t))return {reply:"Entendido. Vou encaminhar sua solicitação para atendimento humano.",action:"handoff",interest:"unknown",summary:"Solicitação de atendimento humano ou situação que exige revisão.",nextFollowupHours:null,evidence:[]};
  return null;
 }
 export function parseSdrDecision(raw:string,allowedIds:readonly string[]):SdrDecision{
@@ -24,4 +27,15 @@ export function parseSdrDecision(raw:string,allowedIds:readonly string[]):SdrDec
  if(d.evidence.some(id=>!allowedIds.includes(id)))throw Error("Referência de conhecimento inválida.");
  if(/https?:\/\/|\b(?:pix|cpf|chave banc[aá]ria)\b/i.test(d.reply))throw Error("Resposta exige revisão.");
  return d;
+}
+
+// The model may give a valid delay with "reply" instead of "followup". Preserve
+// the explicit scheduling intent; the executor still checks cap and class date.
+// Keep the strict public parser: malformed, unknown or out-of-range values fail.
+export function parseSdrProviderDecision(raw:string,allowedIds:readonly string[]):SdrDecision{
+ const d=JSON.parse(raw);
+ if(d&&typeof d==="object"&&d.action==="reply"&&Number.isInteger(d.nextFollowupHours)&&d.nextFollowupHours>=1&&d.nextFollowupHours<=168){
+  d.action="followup";
+ }
+ return parseSdrDecision(JSON.stringify(d),allowedIds);
 }
