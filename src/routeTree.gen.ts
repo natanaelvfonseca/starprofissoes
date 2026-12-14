@@ -64,6 +64,7 @@ import { Route as ApiCrmLeadsRouteImport } from './routes/api/crm/leads'
 import { Route as ApiCrmTasksRouteImport } from './routes/api/crm/tasks'
 import { Route as ApiCrmTransferRouteImport } from './routes/api/crm/transfer'
 import { Route as ApiCronFinanceiroCaezSyncRouteImport } from './routes/api/cron.financeiro-caez-sync'
+import { Route as ApiCronSdrReviewRouteImport } from './routes/api/cron.sdr-review'
 import { Route as ApiCronTeamManagementRouteImport } from './routes/api/cron.team-management'
 import { Route as ApiCronWhatsappAnalysisRouteImport } from './routes/api/cron.whatsapp-analysis'
 import { Route as ApiFinanceiroCaezAgentRouteImport } from './routes/api/financeiro/caez-agent'
@@ -107,6 +108,7 @@ import { Route as ApiTrainingVideoRouteImport } from './routes/api/training.vide
 import { Route as ApiWebhooksEvolutionRouteImport } from './routes/api/webhooks/evolution'
 import { Route as ApiWebhooksKognaMetaLeadsRouteImport } from './routes/api/webhooks/kogna-meta-leads'
 import { Route as ApiWebhooksMetaLeadsRouteImport } from './routes/api/webhooks/meta-leads'
+import { Route as ApiWebhooksSdrInboundRouteImport } from './routes/api/webhooks/sdr-inbound'
 import { Route as ApiWebhooksStarInboxRouteImport } from './routes/api/webhooks/star-inbox'
 import { Route as ApiWhatsappSupervisionAccessRouteImport } from './routes/api/whatsapp-supervision.access'
 import { Route as ApiWhatsappSupervisionNotificationsRouteImport } from './routes/api/whatsapp-supervision.notifications'
@@ -397,6 +399,11 @@ const ApiCronFinanceiroCaezSyncRoute =
     path: '/api/cron/financeiro-caez-sync',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiCronSdrReviewRoute = ApiCronSdrReviewRouteImport.update({
+  id: '/api/cron/sdr-review',
+  path: '/api/cron/sdr-review',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCronTeamManagementRoute = ApiCronTeamManagementRouteImport.update({
   id: '/api/cron/team-management',
   path: '/api/cron/team-management',
@@ -622,6 +629,11 @@ const ApiWebhooksMetaLeadsRoute = ApiWebhooksMetaLeadsRouteImport.update({
   path: '/api/webhooks/meta-leads',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksSdrInboundRoute = ApiWebhooksSdrInboundRouteImport.update({
+  id: '/api/webhooks/sdr-inbound',
+  path: '/api/webhooks/sdr-inbound',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiWebhooksStarInboxRoute = ApiWebhooksStarInboxRouteImport.update({
   id: '/api/webhooks/star-inbox',
   path: '/api/webhooks/star-inbox',
@@ -751,6 +763,7 @@ export interface FileRoutesByFullPath {
   '/api/crm/tasks': typeof ApiCrmTasksRoute
   '/api/crm/transfer': typeof ApiCrmTransferRoute
   '/api/cron/financeiro-caez-sync': typeof ApiCronFinanceiroCaezSyncRoute
+  '/api/cron/sdr-review': typeof ApiCronSdrReviewRoute
   '/api/cron/team-management': typeof ApiCronTeamManagementRoute
   '/api/cron/whatsapp-analysis': typeof ApiCronWhatsappAnalysisRoute
   '/api/financeiro/caez-agent': typeof ApiFinanceiroCaezAgentRoute
@@ -794,6 +807,7 @@ export interface FileRoutesByFullPath {
   '/api/webhooks/evolution': typeof ApiWebhooksEvolutionRoute
   '/api/webhooks/kogna-meta-leads': typeof ApiWebhooksKognaMetaLeadsRoute
   '/api/webhooks/meta-leads': typeof ApiWebhooksMetaLeadsRoute
+  '/api/webhooks/sdr-inbound': typeof ApiWebhooksSdrInboundRoute
   '/api/webhooks/star-inbox': typeof ApiWebhooksStarInboxRoute
   '/api/whatsapp-supervision/access': typeof ApiWhatsappSupervisionAccessRoute
   '/api/whatsapp-supervision/notifications': typeof ApiWhatsappSupervisionNotificationsRoute
@@ -864,6 +878,7 @@ export interface FileRoutesByTo {
   '/api/crm/tasks': typeof ApiCrmTasksRoute
   '/api/crm/transfer': typeof ApiCrmTransferRoute
   '/api/cron/financeiro-caez-sync': typeof ApiCronFinanceiroCaezSyncRoute
+  '/api/cron/sdr-review': typeof ApiCronSdrReviewRoute
   '/api/cron/team-management': typeof ApiCronTeamManagementRoute
   '/api/cron/whatsapp-analysis': typeof ApiCronWhatsappAnalysisRoute
   '/api/financeiro/caez-agent': typeof ApiFinanceiroCaezAgentRoute
@@ -907,6 +922,7 @@ export interface FileRoutesByTo {
   '/api/webhooks/evolution': typeof ApiWebhooksEvolutionRoute
   '/api/webhooks/kogna-meta-leads': typeof ApiWebhooksKognaMetaLeadsRoute
   '/api/webhooks/meta-leads': typeof ApiWebhooksMetaLeadsRoute
+  '/api/webhooks/sdr-inbound': typeof ApiWebhooksSdrInboundRoute
   '/api/webhooks/star-inbox': typeof ApiWebhooksStarInboxRoute
   '/api/whatsapp-supervision/access': typeof ApiWhatsappSupervisionAccessRoute
   '/api/whatsapp-supervision/notifications': typeof ApiWhatsappSupervisionNotificationsRoute
@@ -978,6 +994,7 @@ export interface FileRoutesById {
   '/api/crm/tasks': typeof ApiCrmTasksRoute
   '/api/crm/transfer': typeof ApiCrmTransferRoute
   '/api/cron/financeiro-caez-sync': typeof ApiCronFinanceiroCaezSyncRoute
+  '/api/cron/sdr-review': typeof ApiCronSdrReviewRoute
   '/api/cron/team-management': typeof ApiCronTeamManagementRoute
   '/api/cron/whatsapp-analysis': typeof ApiCronWhatsappAnalysisRoute
   '/api/financeiro/caez-agent': typeof ApiFinanceiroCaezAgentRoute
@@ -1021,6 +1038,7 @@ export interface FileRoutesById {
   '/api/webhooks/evolution': typeof ApiWebhooksEvolutionRoute
   '/api/webhooks/kogna-meta-leads': typeof ApiWebhooksKognaMetaLeadsRoute
   '/api/webhooks/meta-leads': typeof ApiWebhooksMetaLeadsRoute
+  '/api/webhooks/sdr-inbound': typeof ApiWebhooksSdrInboundRoute
   '/api/webhooks/star-inbox': typeof ApiWebhooksStarInboxRoute
   '/api/whatsapp-supervision/access': typeof ApiWhatsappSupervisionAccessRoute
   '/api/whatsapp-supervision/notifications': typeof ApiWhatsappSupervisionNotificationsRoute
@@ -1093,6 +1111,7 @@ export interface FileRouteTypes {
     | '/api/crm/tasks'
     | '/api/crm/transfer'
     | '/api/cron/financeiro-caez-sync'
+    | '/api/cron/sdr-review'
     | '/api/cron/team-management'
     | '/api/cron/whatsapp-analysis'
     | '/api/financeiro/caez-agent'
@@ -1136,6 +1155,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/evolution'
     | '/api/webhooks/kogna-meta-leads'
     | '/api/webhooks/meta-leads'
+    | '/api/webhooks/sdr-inbound'
     | '/api/webhooks/star-inbox'
     | '/api/whatsapp-supervision/access'
     | '/api/whatsapp-supervision/notifications'
@@ -1206,6 +1226,7 @@ export interface FileRouteTypes {
     | '/api/crm/tasks'
     | '/api/crm/transfer'
     | '/api/cron/financeiro-caez-sync'
+    | '/api/cron/sdr-review'
     | '/api/cron/team-management'
     | '/api/cron/whatsapp-analysis'
     | '/api/financeiro/caez-agent'
@@ -1249,6 +1270,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/evolution'
     | '/api/webhooks/kogna-meta-leads'
     | '/api/webhooks/meta-leads'
+    | '/api/webhooks/sdr-inbound'
     | '/api/webhooks/star-inbox'
     | '/api/whatsapp-supervision/access'
     | '/api/whatsapp-supervision/notifications'
@@ -1319,6 +1341,7 @@ export interface FileRouteTypes {
     | '/api/crm/tasks'
     | '/api/crm/transfer'
     | '/api/cron/financeiro-caez-sync'
+    | '/api/cron/sdr-review'
     | '/api/cron/team-management'
     | '/api/cron/whatsapp-analysis'
     | '/api/financeiro/caez-agent'
@@ -1362,6 +1385,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/evolution'
     | '/api/webhooks/kogna-meta-leads'
     | '/api/webhooks/meta-leads'
+    | '/api/webhooks/sdr-inbound'
     | '/api/webhooks/star-inbox'
     | '/api/whatsapp-supervision/access'
     | '/api/whatsapp-supervision/notifications'
@@ -1430,6 +1454,7 @@ export interface RootRouteChildren {
   ApiCrmTasksRoute: typeof ApiCrmTasksRoute
   ApiCrmTransferRoute: typeof ApiCrmTransferRoute
   ApiCronFinanceiroCaezSyncRoute: typeof ApiCronFinanceiroCaezSyncRoute
+  ApiCronSdrReviewRoute: typeof ApiCronSdrReviewRoute
   ApiCronTeamManagementRoute: typeof ApiCronTeamManagementRoute
   ApiCronWhatsappAnalysisRoute: typeof ApiCronWhatsappAnalysisRoute
   ApiFinanceiroCaezAgentRoute: typeof ApiFinanceiroCaezAgentRoute
@@ -1469,6 +1494,7 @@ export interface RootRouteChildren {
   ApiWebhooksEvolutionRoute: typeof ApiWebhooksEvolutionRoute
   ApiWebhooksKognaMetaLeadsRoute: typeof ApiWebhooksKognaMetaLeadsRoute
   ApiWebhooksMetaLeadsRoute: typeof ApiWebhooksMetaLeadsRoute
+  ApiWebhooksSdrInboundRoute: typeof ApiWebhooksSdrInboundRoute
   ApiWebhooksStarInboxRoute: typeof ApiWebhooksStarInboxRoute
   ApiFinanceiroCollectionsTodayRoute: typeof ApiFinanceiroCollectionsTodayRoute
   ApiWebhooksMakeMetaLeadRoute: typeof ApiWebhooksMakeMetaLeadRoute
@@ -1861,6 +1887,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronFinanceiroCaezSyncRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/sdr-review': {
+      id: '/api/cron/sdr-review'
+      path: '/api/cron/sdr-review'
+      fullPath: '/api/cron/sdr-review'
+      preLoaderRoute: typeof ApiCronSdrReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/cron/team-management': {
       id: '/api/cron/team-management'
       path: '/api/cron/team-management'
@@ -2162,6 +2195,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiWebhooksMetaLeadsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/webhooks/sdr-inbound': {
+      id: '/api/webhooks/sdr-inbound'
+      path: '/api/webhooks/sdr-inbound'
+      fullPath: '/api/webhooks/sdr-inbound'
+      preLoaderRoute: typeof ApiWebhooksSdrInboundRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/webhooks/star-inbox': {
       id: '/api/webhooks/star-inbox'
       path: '/api/webhooks/star-inbox'
@@ -2457,6 +2497,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCrmTasksRoute: ApiCrmTasksRoute,
   ApiCrmTransferRoute: ApiCrmTransferRoute,
   ApiCronFinanceiroCaezSyncRoute: ApiCronFinanceiroCaezSyncRoute,
+  ApiCronSdrReviewRoute: ApiCronSdrReviewRoute,
   ApiCronTeamManagementRoute: ApiCronTeamManagementRoute,
   ApiCronWhatsappAnalysisRoute: ApiCronWhatsappAnalysisRoute,
   ApiFinanceiroCaezAgentRoute: ApiFinanceiroCaezAgentRoute,
@@ -2496,6 +2537,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiWebhooksEvolutionRoute: ApiWebhooksEvolutionRoute,
   ApiWebhooksKognaMetaLeadsRoute: ApiWebhooksKognaMetaLeadsRoute,
   ApiWebhooksMetaLeadsRoute: ApiWebhooksMetaLeadsRoute,
+  ApiWebhooksSdrInboundRoute: ApiWebhooksSdrInboundRoute,
   ApiWebhooksStarInboxRoute: ApiWebhooksStarInboxRoute,
   ApiFinanceiroCollectionsTodayRoute: ApiFinanceiroCollectionsTodayRoute,
   ApiWebhooksMakeMetaLeadRoute: ApiWebhooksMakeMetaLeadRoute,

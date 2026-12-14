@@ -9,6 +9,7 @@ type Connection = {
   phoneNumber:string|null;
   qrReady:boolean;
   messageSendingEnabled:boolean;
+  inboundEnabled:boolean;
 };
 const labels:Record<string,string>={
   NOT_CONNECTED:"Sem conexão",
@@ -60,7 +61,7 @@ export function SdrWhatsappConnection({unitId,canManage}:{
    },12_000);
    return()=>{mounted=false;window.clearInterval(handle);};
  },[unitId,connection?.configured,load]);
- const action=async(kind:"start"|"stop")=>{
+ const action=async(kind:"start"|"stop"|"enableInbound")=>{
    setBusy(true);setError("");setNotice("");
    try {
      const response=await fetch("/api/sdr/whatsapp-connection",{
@@ -71,7 +72,7 @@ export function SdrWhatsappConnection({unitId,canManage}:{
      const payload=await response.json().catch(()=>({}));
      if(!response.ok)throw new Error(payload.error??"Não foi possível concluir a solicitação.");
      setConnection(payload as Connection);setQrFailed(false);setQrVersion(v=>v+1);
-     setNotice(kind==="start"?"Conexão iniciada. Se necessário, leia o QR Code pelo WhatsApp do celular.":"Conexão SDR desconectada.");
+     setNotice(kind==="start"?"Conexão iniciada. Se necessário, leia o QR Code pelo WhatsApp do celular.":kind==="enableInbound"?"Recebimento configurado. Envie uma mensagem de teste de um contato aprovado.":"Conexão SDR desconectada.");
    } catch(e) {setError(e instanceof Error?e.message:"O serviço não respondeu.");}
    finally {setBusy(false);}
  };
@@ -123,6 +124,8 @@ export function SdrWhatsappConnection({unitId,canManage}:{
       </div>
      </div>}
     <div className="mt-4 flex flex-wrap items-center gap-2">
+     {canManage&&isReady&&<button type="button" disabled={busy} onClick={()=>void action("enableInbound")} className="rounded-xl border px-4 py-2.5 text-xs font-semibold disabled:opacity-50">{connection.inboundEnabled?"Reconfigurar recebimento":"Ativar recebimento"}</button>}
+     {isReady&&<span className="text-xs text-slate-600">{connection.inboundEnabled?"Webhook configurado":"Recebimento não configurado"}</span>}
      {canManage&&!isReady?<button type="button" disabled={busy} onClick={()=>void action("start")} className="inline-flex items-center gap-2 rounded-xl bg-[#16006C] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#E95800] disabled:opacity-50">
        {busy?<Loader2 className="h-4 w-4 animate-spin"/>:<QrCode className="h-4 w-4"/>}
        {connection.hasSession?"Reiniciar conexão":"Gerar QR Code"}</button>:null}
@@ -134,7 +137,7 @@ export function SdrWhatsappConnection({unitId,canManage}:{
    </>}
    <div className="mt-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
      <CircleHelp className="mt-0.5 h-4 w-4 shrink-0 text-[#16006C]"/>
-     <p><strong>Envio automático desativado.</strong> Esta etapa conecta apenas o canal. Use um número exclusivo do SDR; o recebimento de mensagens, o webhook e o follow-up autônomo ainda não estão habilitados.</p>
+     <p><strong>Envio automático desativado.</strong> Use um número exclusivo do SDR. Depois de conectar, ative o recebimento para registrar mensagens de contatos aprovados. O follow-up autônomo e o envio continuam desativados.</p>
    </div>
   </div>:null}
  </section>;

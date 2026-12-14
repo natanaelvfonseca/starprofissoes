@@ -7,10 +7,10 @@ import {isSdrChannelName} from "@/lib/sdr-channel";
 import {requireUnlocked} from "@/lib/server/sdr-operations";
 import {SdrError} from "@/lib/server/sdr";
 
-type Channel = QueryResultRow & {unit_id:string; session_name:string; enabled:boolean};
+type Channel = QueryResultRow & {unit_id:string; session_name:string; enabled:boolean; webhook_token:string|null; webhook_configured_at:string|null};
 let schema:Promise<void>|null=null;
-function ensureSchema(){
-  return schema ??= ensureRuntimeSchema("star-sdr-channel-v1", `
+export function ensureSdrChannelSchema(){
+  return schema ??= ensureRuntimeSchema("star-sdr-channel-v2", `
     create table if not exists app_sdr_whatsapp_connections (
       unit_id uuid primary key references app_units(id) on delete restrict,
       session_name text not null unique,
@@ -19,6 +19,9 @@ function ensureSchema(){
       created_at timestamptz not null default now(),
       updated_at timestamptz not null default now()
     );
+    alter table app_sdr_whatsapp_connections add column if not exists webhook_token text;
+    alter table app_sdr_whatsapp_connections add column if not exists webhook_configured_at timestamptz;
+    create unique index if not exists app_sdr_channel_token on app_sdr_whatsapp_connections(webhook_token) where webhook_token is not null;
   `).catch(e=>{schema=null;throw e});
 }
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
@@ -37,7 +40,7 @@ async function remotePhone(name:string){
   return /^\d{10,15}$/.test(number)?"+"+number:null;
 }
 async function readChannel(unit:string){
-  await ensureSchema();
+  await ensureSdrChannelSchema();
   const r=await queryDb<Channel>("select * from app_sdr_whatsapp_connections where unit_id=$1",[unit]);
   const row=r.rows[0];
   if(row&&!isSdrChannelName(row.session_name,unit))throw new SdrError("Sessão SDR inválida.",409);
@@ -62,7 +65,7 @@ async function assertOwned(c:PoolClient,unit:string,name:string){
 }
 export async function connectionStatus(unit:string){
   const row=await readChannel(unit);
-  const base={configured:isEvolutionConfigured(),hasSession:!!row,status:"NOT_CONNECTED",connected:false,phoneNumber:null as string|null,qrReady:false,messageSendingEnabled:false};
+  const base={configured:isEvolutionConfigured(),hasSession:!!row,status:"NOT_CONNECTED",connected:false,phoneNumber:null as string|null,qrReady:false,messageSendingEnabled:false,inboundEnabled:!!row?.enabled&&!!row.webhook_configured_at};
   if(!row||!base.configured)return base;
   if(!row.enabled)return {...base,status:"STOPPED"};
   try{
@@ -72,7 +75,7 @@ export async function connectionStatus(unit:string){
   }catch{return {...base,status:"UNAVAILABLE"}}
 }
 export async function startConnection(unit:string,actor:string){
-  await ensureSchema();
+  await ensureSdrChannelSchema();
   if(!isEvolutionConfigured())throw new SdrError("Evolution API não configurada no servidor.",503);
   // Persist the name before any remote side effect, so retry after an uncertain response uses the same name.
   await withTransaction(async c=>{
@@ -87,14 +90,14 @@ export async function startConnection(unit:string,actor:string){
     await assertOwned(c,unit,name);
     const current=await state(name);
     if(current==="missing")await post("/instance/create",{instanceName:name,token:"",qrcode:true,integration:"WHATSAPP-BAILEYS",groupsIgnore:true,rejectCall:false});
-    // Connection-only release: no webhook, ingestion or dispatch.
+    // Pairing only; inbound activation is an explicit separate operation.
     if(current!=="connected")await requestEvolution("/instance/connect/"+path(name));
     await c.query("update app_sdr_whatsapp_connections set enabled=true,updated_at=now() where unit_id=$1",[unit]);
   });
   return connectionStatus(unit);
 }
 export async function stopConnection(unit:string){
-  await ensureSchema();
+  await ensureSdrChannelSchema();
   await withTransaction(async c=>{
     await lock(c,unit);
     const r=await c.query<Channel>("select * from app_sdr_whatsapp_connections where unit_id=$1 for update",[unit]);
@@ -102,12 +105,12 @@ export async function stopConnection(unit:string){
     await assertOwned(c,unit,row.session_name);
     if(await state(row.session_name)!=="missing")
       await requestEvolution("/instance/logout/"+path(row.session_name),{method:"DELETE"});
-    await c.query("update app_sdr_whatsapp_connections set enabled=false,updated_at=now() where unit_id=$1",[unit]);
+    await c.query("update app_sdr_whatsapp_connections set enabled=false,webhook_configured_at=null,webhook_token=null,updated_at=now() where unit_id=$1",[unit]);
   });
   return connectionStatus(unit);
 }
 export async function connectionQr(unit:string){
-  await ensureSchema();
+  await ensureSdrChannelSchema();
   return withTransaction(async c=>{
     await lock(c,unit);
     const r=await c.query<Channel>("select * from app_sdr_whatsapp_connections where unit_id=$1 for update",[unit]);
@@ -124,4 +127,30 @@ export async function connectionQr(unit:string){
     if(match[1]==="jpeg"&&(bytes[0]!==255||bytes[1]!==216))return null;
     return {bytes:new Uint8Array(bytes),type:"image/"+match[1]};
   });
+}
+
+export async function enableInbound(unit:string){
+  await ensureSdrChannelSchema();
+  // Persist the secret first, so a retry after an uncertain provider response is safe.
+  await withTransaction(async c=>{
+    await lock(c,unit);
+    const r=await c.query<Channel>("select * from app_sdr_whatsapp_connections where unit_id=$1 for update",[unit]);
+    const row=r.rows[0];
+    if(!row?.enabled)throw new SdrError("Conecte o WhatsApp SDR primeiro.",409);
+    await assertOwned(c,unit,row.session_name);
+    if(await state(row.session_name)!=="connected")throw new SdrError("Conecte o aparelho pelo QR Code primeiro.",409);
+    await c.query("update app_sdr_whatsapp_connections set webhook_token=coalesce(webhook_token,$2) where unit_id=$1",[unit,randomBytes(32).toString("hex")]);
+  });
+  await withTransaction(async c=>{
+    await lock(c,unit);
+    const r=await c.query<Channel>("select * from app_sdr_whatsapp_connections where unit_id=$1 for update",[unit]);
+    const row=r.rows[0];
+    if(!row?.enabled||!row.webhook_token)throw new SdrError("Canal indisponível.",409);
+    await assertOwned(c,unit,row.session_name);
+    if(await state(row.session_name)!=="connected")throw new SdrError("WhatsApp desconectado.",409);
+    const url="https://crm.starprofissoes.com.br/api/webhooks/sdr-inbound?token="+encodeURIComponent(row.webhook_token);
+    await post("/webhook/set/"+path(row.session_name),{webhook:{enabled:true,url,byEvents:false,base64:false,events:["MESSAGES_UPSERT"]}});
+    await c.query("update app_sdr_whatsapp_connections set webhook_configured_at=now(),updated_at=now() where unit_id=$1",[unit]);
+  });
+  return connectionStatus(unit);
 }

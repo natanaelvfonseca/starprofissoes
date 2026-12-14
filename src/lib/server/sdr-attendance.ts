@@ -1,3 +1,4 @@
+import {ensureSdrInbound} from "@/lib/server/sdr-inbound";
 import type {PoolClient} from "pg";
 import {ensureRuntimeSchema,queryDb,withTransaction} from "@/lib/server/db";
 import {ensureSdrOperations,unitLock,requireUnlocked,campaign,liveEligibility} from "@/lib/server/sdr-operations";
@@ -8,7 +9,7 @@ import {SdrError} from "@/lib/server/sdr";
 let schema:Promise<void>|null=null;
 export function ensureSdrAttendance(){
  return schema??=(async()=>{
- await ensureSdrOperations();
+ await ensureSdrInbound();
  await ensureRuntimeSchema("sdr-attendance-v1",`
  create table if not exists app_sdr_response_drafts(
  id uuid primary key default gen_random_uuid(),unit_id uuid not null references app_units(id),
@@ -26,7 +27,8 @@ export async function getSdrAttendance(unit:string,page:number){
  await ensureSdrAttendance();
  const [items,total,lock]=await Promise.all([
  queryDb(`select j.id,j.kind,j.due_at,j.state,p.id campaign_id,l.name campaign_name,x.id contact_id,x.full_name,x.phone,m.summary,m.state member_state,co.name course_name,a.class_date::text,
- coalesce(d.status,'none') draft_status,d.decision,d.context_message,d.source_refs,d.created_at draft_created_at
+ coalesce(d.status,'none') draft_status,d.decision,d.context_message,d.source_refs,d.created_at draft_created_at,
+ (select body from app_sdr_inbound_messages i where i.unit_id=m.unit_id and i.member_id=m.id order by i.received_at desc,i.id desc limit 1) inbound_message
  from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
  join app_sdr_campaigns p on p.id=m.campaign_id and p.unit_id=m.unit_id
  join app_sdr_lists l on l.id=p.list_id and l.unit_id=p.unit_id
@@ -94,7 +96,7 @@ export async function generateSdrDraft(input:{unit:string;actor:string;jobId:str
  if("replay" in reserved)return {decision:reserved.replay,replayed:true,dispatchEnabled:false};
  try{
  const {j,message,sources,history,followups}=reserved;
- const decision=stopDecision(message)??await modelDecision({agent:j.agent_name,instructions:j.instructions,context:{course:j.course_name,price:j.price,city:j.city,state:j.class_state,date:j.class_date,task:j.kind,maxFollowups:j.max_followups,scheduledFollowups:followups},summary:redactOperationalText(j.summary,j.full_name),history,message:message|| (j.kind==="activation"?"Preparar primeira abordagem; não houve mensagem recebida nesta solicitação.":"Preparar retorno considerando somente o histórico registrado."),sources,mode:"review"});
+ const decision=stopDecision(message)??await modelDecision({agent:j.agent_name,instructions:j.instructions,context:{course:j.course_name,price:j.price,city:j.city,state:j.class_state,date:j.class_date,task:j.kind,maxFollowups:j.max_followups,scheduledFollowups:followups},summary:redactOperationalText(j.summary,j.full_name),history,message:message|| (j.kind==="activation"?"Preparar primeira abordagem; não houve mensagem recebida nesta solicitação.":j.kind==="inbound"?"Preparar resposta considerando a mensagem recebida e o histórico revisado.":"Preparar retorno considerando somente o histórico registrado."),sources,mode:"review"});
  const result=await withTransaction(async c=>{
  await unitLock(c,input.unit);await requireUnlocked(c,input.unit);
  const current=await getJob(c,input.unit,input.jobId);

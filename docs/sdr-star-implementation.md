@@ -52,3 +52,11 @@
 - Instância Evolution exclusiva, nome interno vinculado ao UUID da unidade, armazenamento próprio, sem alterar o CRM/Financeiro.
 - QR Code autenticado, status, número quando informado e desconexão; sem credenciais expostas.
 - Respeita bloqueio global/unidade nas ações externas, serializa operações e não cria webhook nem envia mensagens. Pareamento real exige número dedicado e leitura do QR por operador autorizado.
+
+### Recebimento SDR (webhook isolado)
+- Ativação explícita após pareamento, token aleatório exclusivo da sessão, autenticação, limite do corpo, somente eventos de texto de JID telefônico verificável.
+- Vincula exclusivamente aos membros aprovados da unidade; não importa leads desconhecidos, ignora mensagens próprias, grupos e LIDs não resolvidos.
+- Deduplicação transacional por sessão/telefone/ID, memória operacional, invalidacão de propostas antigas, cancelamento de tarefas de silêncio e nova revisão inbound; pausas e bloqueios mantêm a fila sem despacho.
+- Opt-out determinístico bloqueia novas abordagens mesmo durante pausas; nenhum envio ou chamada automática ao modelo neste estágio.
+
+- Endpoint POST /api/cron/sdr-review protegido pelo CRON_SECRET prepara tarefas vencidas de campanhas em planejamento, com lotes limitados e revalidação de bloqueio/eligibilidade. Não chama a IA nem envia mensagens.

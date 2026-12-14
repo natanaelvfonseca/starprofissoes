@@ -4,7 +4,7 @@ import { canAccessSdr } from "@/lib/sdr";
 import { SdrError } from "@/lib/server/sdr";
 import { getSessionFromRequest } from "@/lib/server/auth";
 import { getUnitFromBody, getUnitFromRequest } from "@/lib/server/commercial-schema";
-import { connectionStatus, startConnection, stopConnection } from "@/lib/server/sdr-channel";
+import { connectionStatus, startConnection, stopConnection, enableInbound } from "@/lib/server/sdr-channel";
 import { readLimitedJson, RequestBodyTooLarge } from "@/lib/server/request-body";
 import { isSameOriginMutation } from "@/lib/request-security";
 
@@ -38,6 +38,7 @@ export const Route=createFileRoute("/api/sdr/whatsapp-connection")({
       if(!unit)return Response.json({error:"Unidade não autorizada."},{status:403,headers:noCache});
       try {
         if(data.action==="start")return Response.json(await startConnection(unit.id,session.user.id),{headers:noCache});
+        if(data.action==="enableInbound")return Response.json(await enableInbound(unit.id),{headers:noCache});
         if(data.action==="stop")return Response.json(await stopConnection(unit.id),{headers:noCache});
         return Response.json({error:"Ação inválida."},{status:400,headers:noCache});
       } catch(e) {

@@ -222,3 +222,25 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  return {saved:true,dispatchEnabled:false};
  });
 }
+
+// Cron only prepares internal review jobs. No external dispatch, model call or CRM mutation.
+export async function prepareSdrDueJobs(){
+ await ensureSdrOperations();
+ const campaigns=await queryDb<{unit_id:string;id:string}>(`
+ select p.unit_id,p.id from app_sdr_campaigns p
+ join app_sdr_members m on m.campaign_id=p.id and m.unit_id=p.unit_id
+ join app_sdr_jobs j on j.member_id=m.id and j.unit_id=m.unit_id
+ where p.status='planning' and j.state='queued' and j.due_at<=now()
+ and exists(select 1 from app_system_settings s where s.key='system_locked' and s.value='false')
+ and not exists(select 1 from app_system_settings s where s.key='system_locked_unit:'||p.unit_id::text and s.value<>'false')
+ group by p.unit_id,p.id order by min(j.due_at),p.id limit 40`);
+ let prepared=0,cancelled=0,failed=0;
+ for(const p of campaigns.rows){
+  try{
+   // tick does not use an operator identity; all eligibility and lock checks run inside the transaction.
+   const result=await mutateSdrOperations(p.unit_id,"",{action:"tick",campaignId:p.id});
+   prepared+=result.prepared??0;cancelled+=result.cancelled??0;
+  }catch{failed++}
+ }
+ return {campaigns:campaigns.rowCount??0,prepared,cancelled,failed,dispatchEnabled:false};
+}
