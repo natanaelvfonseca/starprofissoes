@@ -285,5 +285,50 @@ echo HUMAN_REVIEW_AFTER_FAILURE; cron
 test "$("$psql" -At -c "select attempts from app_sdr_worker_retries where job_id='$fail_job'")" = 3
 test "$("$psql" -At -c "select count(*) from app_sdr_dispatches where job_id='$fail_job'")" = 0
 echo RETRY_LIMIT_OK
+# Authenticated control settings must affect the actual worker, not merely the UI.
+control="http://127.0.0.1:$appport/api/sdr/control"
+unit1=11111111-1111-4111-8111-111111111111
+curl -fsS -b "$cookie" "$control?unitId=$unit1" > "$work/control-default.json"
+python3 - "$work/control-default.json" <<'PYCONTROL'
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d["revision"]==0 and d["settings"]["hourlyAttempts"]==6 and d["settings"]["enabled"] is True,d
+assert d["canManage"] is True and d["history"]==[],d
+PYCONTROL
+controlpost(){ curl -fsS -b "$cookie" -H 'Content-Type: application/json' -X POST --data "$1" "$control"; }
+policy='{"unitId":"11111111-1111-4111-8111-111111111111","revision":0,"settings":{"enabled":false,"days":[1,2,3,4,5,6],"startHour":8,"endHour":19,"hourlyAttempts":1,"perUnitCycle":1,"firstFollowupHours":48}}'
+test "$(curl -s -o /dev/null -w '%{http_code}' "$control?unitId=$unit1")" = 401
+test "$(curl -s -b "$cookie" -H 'Origin: https://untrusted.invalid' -H 'Content-Type: application/json' -X POST -o /dev/null -w '%{http_code}' --data "$policy" "$control")" = 403
+over=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);d["settings"]["hourlyAttempts"]=60;print(json.dumps(d))' "$policy")
+test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -X POST -o /dev/null -w '%{http_code}' --data "$over" "$control")" = 400
+controlpost "$policy" >"$work/control-paused.json"
+test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -X POST -o /dev/null -w '%{http_code}' --data "$policy" "$control")" = 409
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_dispatches set created_at=now()-interval '2 hours'; update app_sdr_whatsapp_connections set session_name='star_sdr_11111111111141118111111111111112_abcdef0123456789' where unit_id='11111111-1111-4111-8111-111111111112';"
+before=$(wc -l < "$work/sends.jsonl" | tr -d ' ')
+echo CONTROL_PAUSE_UNIT_ONLY; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+2))"
+test "$("$psql" -At -c "select count(*) from app_sdr_dispatches where unit_id='$unit1' and created_at>now()-interval '1 hour'")" = 0
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_whatsapp_connections set session_name='star_sdr_11111111111141118111111111111112_deadbeefdeadbeef' where unit_id='11111111-1111-4111-8111-111111111112';"
+# The mock clock is Monday at 10h Brasília; a start of 11h prevents dispatch.
+outside=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);d["revision"]=1;d["settings"]["enabled"]=True;d["settings"]["startHour"]=11;print(json.dumps(d))' "$policy")
+controlpost "$outside" > "$work/control-outside.json"
+before=$(wc -l < "$work/sends.jsonl" | tr -d ' ')
+echo CONTROL_OUTSIDE_WINDOW; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$before"
+inside=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);d["revision"]=2;d["settings"]["startHour"]=8;print(json.dumps(d))' "$outside")
+controlpost "$inside" >"$work/control-active.json"
+echo CONTROL_CUSTOM_QUOTA; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+1))"
+test "$("$psql" -At -c "select count(*) from app_sdr_dispatches d join app_sdr_jobs j on j.id=d.job_id join app_sdr_jobs f on f.member_id=j.member_id and f.unit_id=j.unit_id where d.unit_id='$unit1' and d.created_at>now()-interval '1 hour' and d.state='sent' and j.kind='activation' and f.kind='followup' and f.state='queued' and abs(extract(epoch from (f.due_at-d.completed_at))-172800)<60")" = 1
+echo CONTROL_QUOTA_EXHAUSTED; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+1))"
+curl -fsS -b "$cookie" "$base&view=metrics" >"$work/control-metrics.json"
+python3 - "$work/control-active.json" "$work/control-metrics.json" <<'PYCONTROL2'
+import json,sys
+c=json.load(open(sys.argv[1]));m=json.load(open(sys.argv[2]))
+assert c["revision"]==3 and len(c["history"])==3 and c["settings"]["firstFollowupHours"]==48,c
+assert m["hourly_attempts"]==m["hourly_limit"]==m["cycle_limit"]==1,m
+print("CONTROL_SETTINGS_RUNTIME_OK")
+PYCONTROL2
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"

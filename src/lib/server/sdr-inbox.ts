@@ -1,5 +1,5 @@
 import {ensureSdrScheduler} from "@/lib/server/sdr-autonomous";
-import {sdrCapacity} from "@/lib/sdr-capacity";
+import {readSdrControl} from "@/lib/server/sdr-control";
 import {queryDb} from "@/lib/server/db";
 import {ensureSdrAttendance} from "@/lib/server/sdr-attendance";
 import {SdrError} from "@/lib/server/sdr";
@@ -84,5 +84,6 @@ export async function getSdrMetrics(unit:string){
  (select last_finished_at from app_sdr_worker_state where unit_id=$1) worker_last_run,
  (select channel_state from app_sdr_worker_state where unit_id=$1) worker_channel,
  (select failed from app_sdr_worker_state where unit_id=$1) worker_failed`,[unit]);
- return {...r.rows[0],...status.rows[0],hourly_limit:sdrCapacity(process.env).hourlyAttempts,cycle_limit:sdrCapacity(process.env).perUnitCycle};
+ const {settings:policy}=await readSdrControl(unit);
+ return {...r.rows[0],...status.rows[0],hourly_limit:policy.hourlyAttempts,cycle_limit:policy.perUnitCycle};
 }

@@ -10,7 +10,7 @@ let schema:Promise<void>|null=null;
 export function ensureSdrOperations(){
  return schema??=(async()=>{
  await ensureSdrIntelligence();await ensureSystemSettingsSchema();
- await ensureRuntimeSchema("sdr-operations-v5",`
+ await ensureRuntimeSchema("sdr-operations-v6",`
  create table if not exists app_sdr_campaigns(
  id uuid primary key default gen_random_uuid(),unit_id uuid not null references app_units(id),
  list_id uuid not null,agent_version_id uuid not null,status text not null default 'draft' check(status in ('draft','planning','paused','closed')),
@@ -74,6 +74,12 @@ export function ensureSdrOperations(){
   attempts integer not null default 0,next_attempt_at timestamptz,needs_review boolean not null default false,
   updated_at timestamptz not null default now());
  create index if not exists app_sdr_worker_retries_unit on app_sdr_worker_retries(unit_id,needs_review);
+ create table if not exists app_sdr_control(
+  unit_id uuid primary key references app_units(id),settings jsonb not null,revision integer not null default 1,
+  updated_at timestamptz not null default now(),updated_by uuid references app_users(id));
+ create table if not exists app_sdr_control_history(
+  unit_id uuid not null references app_units(id),revision integer not null,settings jsonb not null,
+  actor_id uuid not null references app_users(id),created_at timestamptz not null default now(),primary key(unit_id,revision));
  create index if not exists app_sdr_memory_member on app_sdr_memory_events(unit_id,member_id,created_at desc);
  `);
  })().catch(e=>{schema=null;throw e});

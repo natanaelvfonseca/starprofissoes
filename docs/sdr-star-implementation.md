@@ -98,3 +98,10 @@
 - Lease por unidade, revalidado na transação de despacho; checagem de conexão antes da inferência; unidade desconectada não impede as demais.
 - Falha sem envio: intervalos crescentes, revisão humana após três falhas. Envio incerto nunca é repetido automaticamente. Painel apresenta tentativas por hora, fila de respostas, revisões, tentativas futuras e última verificação do canal.
 - Testes isolados de duas unidades: quatro tarefas por ciclo, prioridade inbound, quotas independentes (limite de teste reduzido a seis), lease, desconexão de uma unidade e três falhas simuladas do modelo sem bloquear outros contatos. Teste não utiliza WhatsApp real.
+
+### Central de controle da operação
+- Menu Controle da operação (/sdr-controle): configurações independentes por unidade, pausa e retomada do motor autônomo, dias e janela em horário de Brasília, limite de tentativas/hora, tarefas/ciclo e intervalo padrão do primeiro follow-up.
+- DEV, CEO, DIRETOR e GERENTE podem alterar; MARKETING pode consultar. Sessão, unidade autorizada e origem de mutação validadas. Histórico registra versão, operador, horário e configuração. Revisões concorrentes são recusadas.
+- Padrões preservados: habilitado, segunda a sábado 08h–19h, 30 tentativas/hora e duas tarefas/ciclo (ou limites existentes do ambiente), primeiro retorno em 24h. A UI não pode superar os tetos do servidor. Pausa não ativa campanhas previamente inativas, não altera CRM/Financeiro nem suspende recebimento ou chat humano.
+- Motor consulta política ao escolher unidade/tarefa e antes da reserva e despacho. Alterações não interrompem uma requisição de envio já em curso. Configuração corrompida falha fechada. Retornos explícitos mantêm a decisão validada; intervalo padrão aplica-se a novos retornos após ativação, sem alterar tarefas já agendadas.
+- Teste isolado autenticado comprovou pausa independente, horário fora da janela, quota de 1/h e ciclo de 1, primeiro retorno de 48h, histórico/revisão e rejeição de teto excedido, sessão ausente e origem inválida. Nenhuma mensagem real enviada.

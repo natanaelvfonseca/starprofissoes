@@ -5,12 +5,14 @@ import {ensureSdrAttendance,generateSdrDraft,getJob} from "@/lib/server/sdr-atte
 import {unitLock,requireUnlocked} from "@/lib/server/sdr-operations";
 import {assertOwned,state} from "@/lib/server/sdr-channel";
 import {requestEvolution} from "@/lib/server/evolution-client";
-import {automaticFollowup,inSdrSendWindow,confirmedProviderMessage} from "@/lib/sdr-autonomous";
+import {automaticFollowup,confirmedProviderMessage} from "@/lib/sdr-autonomous";
+import {effectiveSdrControl,sdrControlWindow,type SdrControl} from "@/lib/sdr-control";
+import {readSdrControl} from "@/lib/server/sdr-control";
 import {sdrCapacity,SDR_RETRY_LIMIT,sdrRetryDelay} from "@/lib/sdr-capacity";
 import {sdrDecisionSchema,type SdrDecision} from "@/lib/sdr-intelligence";
-async function finish(c:PoolClient,j:any,unit:string,jobId:string,decision:SdrDecision,outcome:string,body:string){
+async function finish(c:PoolClient,j:any,unit:string,jobId:string,decision:SdrDecision,outcome:string,body:string,policy:SdrControl){
  const count=await c.query("select count(*)::int n from app_sdr_jobs where unit_id=$1 and member_id=$2 and kind='followup'",[unit,j.member_id]);
- let hours=automaticFollowup(decision,j.kind,count.rows[0].n,j.max_followups);
+ let hours=automaticFollowup(decision,j.kind,count.rows[0].n,j.max_followups,policy.firstFollowupHours);
  if(hours!==null){
   const due=await c.query("select ((now()+make_interval(hours=>$1::int)) at time zone 'America/Sao_Paulo')::date<=class_date valid from app_course_attendances where id=$2 and unit_id=$3",[hours,j.attendance_id,unit]);
   if(!due.rows[0]?.valid)hours=null;
@@ -72,9 +74,9 @@ async function assertLease(c:PoolClient,unit:string,lease:string){
  const r=await c.query("select 1 from app_sdr_worker_state where unit_id=$1 and lease=$2 and lease_until>now() for share",[unit,lease]);
  if(!r.rowCount)throw Error("worker_lease_lost");
 }
-async function hasCapacity(c:PoolClient,unit:string){
+async function hasCapacity(c:PoolClient,unit:string,limit:number){
  const r=await c.query("select count(*)::int n from app_sdr_dispatches where unit_id=$1 and state in ('reserved','sent','uncertain','resolved') and created_at>now()-interval '1 hour'",[unit]);
- return r.rows[0].n<sdrCapacity(process.env).hourlyAttempts;
+ return r.rows[0].n<limit;
 }
 async function processOne(item:{unit_id:string;id:string;message:string},lease:string){
  const unit=item.unit_id,jobId=item.id,requestId=randomUUID(),token=randomUUID();
@@ -84,6 +86,8 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
   const result=await withTransaction(async c=>{
    const {j,decision}=await eligible(c,unit,jobId,requestId);
    await assertLease(c,unit,lease);
+   const {settings:policy}=await readSdrControl(unit,c);
+   if(!sdrControlWindow(new Date(),policy))return "limited";
    if(decision.action==="close"||decision.action==="handoff"){
     const lead=decision.action==="handoff"?await handoff(c,unit,j,decision):null;
     const outcome=decision.action==="handoff"?"qualified":"closed";
@@ -91,7 +95,7 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
     if(!insert.rowCount)return "skipped";
     if(decision.action==="close"&&j.kind==="inbound")await c.query("insert into app_sdr_suppressions(unit_id,phone,reason) values($1,$2,'agent_closed_inbound') on conflict do nothing",[unit,j.phone]);
     if(lead)await c.query("update app_sdr_list_contacts set crm_lead_id=$3 where unit_id=$1 and id=$2",[unit,j.contact_id,lead]);
-    await finish(c,j,unit,jobId,decision,outcome,lead?"Transferido ao CRM: "+decision.summary:decision.summary);
+    await finish(c,j,unit,jobId,decision,outcome,lead?"Transferido ao CRM: "+decision.summary:decision.summary,policy);
     if(lead)await c.query("update app_sdr_list_contacts set state='transferred',reason='auto_handoff' where unit_id=$1 and id=$2",[unit,j.contact_id]);
     return decision.action==="handoff"?"handoff":"closed";
    }
@@ -99,7 +103,7 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
    if(!ch.rowCount)return "skipped";
    await assertOwned(c,unit,ch.rows[0].session_name);
    if(await state(ch.rows[0].session_name,5000)!=="connected")return "skipped";
-   if(!await hasCapacity(c,unit))return "limited";
+   if(!await hasCapacity(c,unit,policy.hourlyAttempts))return "limited";
    const r=await c.query("insert into app_sdr_dispatches(job_id,unit_id,member_id,request_id,token,state,body) values($1,$2,$3,$4,$5,'reserved',$6) on conflict do nothing returning job_id",[jobId,unit,j.member_id,requestId,token,decision.reply]);
    return r.rowCount?"reserved":"skipped";
   });
@@ -111,7 +115,8 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
    const ledger=await c.query("select 1 from app_sdr_dispatches where job_id=$1 and token=$2 and state='reserved' for update",[jobId,token]);
    if(!ledger.rowCount)throw Error("reservation_lost");
    await assertLease(c,unit,lease);
-   if(!inSdrSendWindow(new Date()))throw Error("outside_window");
+   const {settings:policy}=await readSdrControl(unit,c);
+   if(!sdrControlWindow(new Date(),policy)||!await hasCapacity(c,unit,policy.hourlyAttempts+1))throw Error("policy_changed");
    const ch=await c.query("select session_name from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null for share",[unit]);
    if(!ch.rowCount)throw Error("channel_missing");
    const name=ch.rows[0].session_name;
@@ -123,13 +128,14 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
    const providerId=confirmedProviderMessage(response);
    if(!providerId)throw Error("unconfirmed_provider");
    await c.query("update app_sdr_dispatches set state='sent',provider_id=$2,completed_at=now() where job_id=$1",[jobId,providerId]);
-   await finish(c,j,unit,jobId,decision,j.kind==="activation"?"contacted":"conversation",decision.reply);
+   await finish(c,j,unit,jobId,decision,j.kind==="activation"?"contacted":"conversation",decision.reply,policy);
    return true;
   });
   return {processed:1,sent:sent?1:0,handoff:0,failed:0,limited:0};
- }catch{
+ }catch(e){
   if(reserved&&attempted)await queryDb("update app_sdr_dispatches set state='uncertain',reason='verify_before_retry',completed_at=now() where job_id=$1 and token=$2 and state='reserved'",[jobId,token]).catch(()=>undefined);
   else if(reserved)await queryDb("delete from app_sdr_dispatches where job_id=$1 and token=$2 and state='reserved'",[jobId,token]).catch(()=>undefined);
+  if(!attempted&&e instanceof Error&&e.message==="policy_changed")return {processed:1,sent:0,handoff:0,failed:0,limited:1};
   return {processed:1,sent:0,handoff:0,failed:1,limited:0};
  }
 }
@@ -139,10 +145,11 @@ export async function runSdrAutonomous(){
  await queryDb("update app_sdr_dispatches set state='uncertain',reason='interrupted',completed_at=now() where state='reserved' and created_at<now()-interval '3 minutes'");
  await queryDb("update app_sdr_manual_messages set state='uncertain',reason='interrupted',completed_at=now() where state='reserved' and created_at<now()-interval '3 minutes'");
  const config=sdrCapacity(process.env),total=zero();
- if(!inSdrSendWindow(new Date()))return {...total,units:0};
+
  // Prefer least recently served units, so new or busy units cannot starve the others.
- const units=await queryDb<{unit_id:string;session_name:string}>(`
- select ch.unit_id,ch.session_name from app_sdr_whatsapp_connections ch
+ const units=await queryDb<{unit_id:string;session_name:string;settings:unknown}>(`
+ select ch.unit_id,ch.session_name,prefs.settings from app_sdr_whatsapp_connections ch
+ left join app_sdr_control prefs on prefs.unit_id=ch.unit_id
  left join app_sdr_worker_state w on w.unit_id=ch.unit_id
  where ch.enabled and ch.webhook_configured_at is not null
  and (w.lease_until is null or w.lease_until<now())
@@ -155,9 +162,10 @@ export async function runSdrAutonomous(){
  and not coalesce(r.needs_review,false) and (r.next_attempt_at is null or r.next_attempt_at<=now())
  and not exists(select 1 from app_sdr_dispatches d where d.job_id=j.id or (d.unit_id=j.unit_id and d.member_id=m.id and d.state in ('reserved','uncertain')))
  and not exists(select 1 from app_sdr_manual_messages h where h.unit_id=m.unit_id and h.member_id=m.id and h.state in ('reserved','uncertain')))
- order by w.last_started_at nulls first,ch.unit_id limit $1`,[config.unitWorkers]);
+ order by w.last_started_at nulls first,ch.unit_id`);
+ const runnable=units.rows.filter(u=>sdrControlWindow(new Date(),effectiveSdrControl(u.settings,process.env))).slice(0,config.unitWorkers);
  const started=Date.now();
- await Promise.all(units.rows.map(async u=>{
+ await Promise.all(runnable.map(async u=>{
   const lease=randomUUID(),counts=zero();
   const claimed=await queryDb(`insert into app_sdr_worker_state(unit_id,lease,lease_until,last_started_at,channel_state)
    values($1,$2,now()+interval '2 minutes',now(),'checking')
@@ -172,6 +180,8 @@ export async function runSdrAutonomous(){
     if(await state(u.session_name,5000)!=="connected"){channelState="disconnected";return}
    }catch{channelState="unavailable";return}
    for(let n=0;n<config.perUnitCycle;n++){
+    const {settings:policy}=await readSdrControl(u.unit_id);
+    if(n>=policy.perUnitCycle||!sdrControlWindow(new Date(),policy))break;
     // Leave sufficient time for model and provider calls before the cron timeout.
     if(n>0&&Date.now()-started>20000)break;
     const candidates=await queryDb<{unit_id:string;id:string;message:string}>(`
@@ -185,7 +195,7 @@ export async function runSdrAutonomous(){
      and not exists(select 1 from app_sdr_manual_messages h where h.unit_id=m.unit_id and h.member_id=m.id and h.state in ('reserved','uncertain'))
      and not exists(select 1 from app_sdr_response_drafts d where d.job_id=j.id and d.created_at>now()-interval '90 seconds')
      and (j.kind='inbound' or (select count(*) from app_sdr_dispatches d where d.unit_id=j.unit_id and d.state in ('reserved','sent','uncertain','resolved') and d.created_at>now()-interval '1 hour')<$2)
-     order by case j.kind when 'inbound' then 0 when 'followup' then 1 else 2 end,j.due_at,j.id limit 1`,[u.unit_id,config.hourlyAttempts]);
+     order by case j.kind when 'inbound' then 0 when 'followup' then 1 else 2 end,j.due_at,j.id limit 1`,[u.unit_id,policy.hourlyAttempts]);
     const item=candidates.rows[0];if(!item)break;
     const r=await processOne(item,lease);
     for(const k of Object.keys(counts) as (keyof Counts)[])counts[k]+=r[k];
@@ -206,5 +216,5 @@ export async function runSdrAutonomous(){
    for(const k of Object.keys(total) as (keyof Counts)[])total[k]+=counts[k];
   }
  }));
- return {...total,units:units.rowCount??0};
+ return {...total,units:runnable.length};
 }

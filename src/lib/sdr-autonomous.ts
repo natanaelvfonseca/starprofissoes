@@ -1,9 +1,9 @@
 import type {SdrDecision} from "./sdr-intelligence.ts";
-export function automaticFollowup(decision:SdrDecision,kind:string,used:number,max:number){
+export function automaticFollowup(decision:SdrDecision,kind:string,used:number,max:number,firstFollowupHours=24){
  if(used>=max||decision.action==="close"||decision.action==="handoff")return null;
  if(decision.action==="followup")return decision.nextFollowupHours;
  // Do not repeat silence follow-ups endlessly when the agent chose to stop scheduling.
- return kind==="activation"?24:null;
+ return kind==="activation"?firstFollowupHours:null;
 }
 export function inSdrSendWindow(now:Date){
  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",hour:"numeric",hourCycle:"h23",weekday:"short"}).formatToParts(now);
