@@ -91,3 +91,10 @@
 - Revalida telefones, supressões, matrículas, responsáveis comerciais, ambiguidade no CRM e vínculo com outra campanha. Aprovados recebem membro e tarefa de ativação na mesma transação; motivos dos demais são apresentados, sem inclusão automática.
 - Campanha ativa precisa ser pausada antes de preparar novos contatos. A preparação não ativa campanha nem envia mensagens. A operação tem registro de auditoria e idempotência por solicitação e unidade.
 - Teste isolado: 600 contatos fictícios, 595 preparados, 5 impedidos (supressão, matrícula, responsável, ambiguidade, outra campanha), repetição sem duplicação de membros/tarefas e ausência de disparos na campanha em preparação.
+
+### Capacidade e isolamento da operação
+- Dois workers por ciclo, cada um atendendo uma unidade; até duas tarefas por unidade a cada ciclo de dois minutos, limitado pelo orçamento de tempo. Prioridade: mensagens recebidas, follow-ups, ativações.
+- Limite inicial de 30 tentativas de envio automático por unidade em janela móvel de uma hora (reservas e envios incertos também contabilizados). Não representa garantia de entrega nem limite oficial do WhatsApp. Configuração server-side: STAR_SDR_TASKS_PER_UNIT (1–3, padrão 2), STAR_SDR_UNIT_WORKERS (1–3, padrão 2), STAR_SDR_HOURLY_ATTEMPTS (1–60, padrão 30). Não aumentar sem piloto e verificação das condições do canal.
+- Lease por unidade, revalidado na transação de despacho; checagem de conexão antes da inferência; unidade desconectada não impede as demais.
+- Falha sem envio: intervalos crescentes, revisão humana após três falhas. Envio incerto nunca é repetido automaticamente. Painel apresenta tentativas por hora, fila de respostas, revisões, tentativas futuras e última verificação do canal.
+- Testes isolados de duas unidades: quatro tarefas por ciclo, prioridade inbound, quotas independentes (limite de teste reduzido a seis), lease, desconexão de uma unidade e três falhas simuladas do modelo sem bloquear outros contatos. Teste não utiliza WhatsApp real.

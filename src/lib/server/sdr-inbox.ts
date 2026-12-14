@@ -1,3 +1,5 @@
+import {ensureSdrScheduler} from "@/lib/server/sdr-autonomous";
+import {sdrCapacity} from "@/lib/sdr-capacity";
 import {queryDb} from "@/lib/server/db";
 import {ensureSdrAttendance} from "@/lib/server/sdr-attendance";
 import {SdrError} from "@/lib/server/sdr";
@@ -56,7 +58,7 @@ export async function getSdrThread(unit:string,member:string,before:string|null)
 }
 
 export async function getSdrMetrics(unit:string){
- await ensureSdrAttendance();
+ await ensureSdrScheduler();
  const r=await queryDb(`with contacts as (
  select x.*,exists(select 1 from app_sdr_members m join app_sdr_dispatches d on d.unit_id=m.unit_id and d.member_id=m.id where m.unit_id=x.unit_id and m.contact_id=x.id and d.state='sent') sent,
  exists(select 1 from app_sdr_members m join app_sdr_inbound_messages i on i.unit_id=m.unit_id and i.member_id=m.id where m.unit_id=x.unit_id and m.contact_id=x.id) replied,
@@ -74,6 +76,13 @@ export async function getSdrMetrics(unit:string){
  (select count(*)::int from app_sdr_dispatches where unit_id=$1 and state='uncertain')+(select count(*)::int from app_sdr_manual_messages where unit_id=$1 and state='uncertain') uncertain,
  (select count(*)::int from app_sdr_agent_versions where unit_id=$1 and status='published') agents,
  (select count(*)::int from app_sdr_knowledge where unit_id=$1 and status='published') knowledge,
- exists(select 1 from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null) webhook_configured`,[unit]);
- return {...r.rows[0],...status.rows[0]};
+ exists(select 1 from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null) webhook_configured,
+ (select count(*)::int from app_sdr_dispatches where unit_id=$1 and state in ('reserved','sent','uncertain','resolved') and created_at>now()-interval '1 hour') hourly_attempts,
+ (select count(*)::int from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id join app_sdr_campaigns p on p.id=m.campaign_id and p.unit_id=m.unit_id where j.unit_id=$1 and j.kind='inbound' and j.state in ('queued','review') and p.status='planning' and p.autonomous and not m.human_paused) inbound_pending,
+ (select count(*)::int from app_sdr_worker_retries r join app_sdr_jobs j on j.id=r.job_id and j.unit_id=r.unit_id where r.unit_id=$1 and r.needs_review and j.state='review' and not exists(select 1 from app_sdr_dispatches d where d.job_id=j.id)) needs_review,
+ (select count(*)::int from app_sdr_worker_retries r join app_sdr_jobs j on j.id=r.job_id and j.unit_id=r.unit_id where r.unit_id=$1 and not r.needs_review and r.next_attempt_at>now() and j.state='review' and not exists(select 1 from app_sdr_dispatches d where d.job_id=j.id)) retry_pending,
+ (select last_finished_at from app_sdr_worker_state where unit_id=$1) worker_last_run,
+ (select channel_state from app_sdr_worker_state where unit_id=$1) worker_channel,
+ (select failed from app_sdr_worker_state where unit_id=$1) worker_failed`,[unit]);
+ return {...r.rows[0],...status.rows[0],hourly_limit:sdrCapacity(process.env).hourlyAttempts,cycle_limit:sdrCapacity(process.env).perUnitCycle};
 }

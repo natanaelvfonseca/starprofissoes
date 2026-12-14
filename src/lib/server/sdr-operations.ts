@@ -10,7 +10,7 @@ let schema:Promise<void>|null=null;
 export function ensureSdrOperations(){
  return schema??=(async()=>{
  await ensureSdrIntelligence();await ensureSystemSettingsSchema();
- await ensureRuntimeSchema("sdr-operations-v4",`
+ await ensureRuntimeSchema("sdr-operations-v5",`
  create table if not exists app_sdr_campaigns(
  id uuid primary key default gen_random_uuid(),unit_id uuid not null references app_units(id),
  list_id uuid not null,agent_version_id uuid not null,status text not null default 'draft' check(status in ('draft','planning','paused','closed')),
@@ -69,6 +69,11 @@ export function ensureSdrOperations(){
   request_id uuid not null,actor_id uuid references app_users(id),permission_ref text not null,
   result jsonb not null,created_at timestamptz not null default now(),
   unique(unit_id,request_id),foreign key(unit_id,campaign_id) references app_sdr_campaigns(unit_id,id));
+ create table if not exists app_sdr_worker_retries(
+  job_id uuid primary key references app_sdr_jobs(id),unit_id uuid not null references app_units(id),
+  attempts integer not null default 0,next_attempt_at timestamptz,needs_review boolean not null default false,
+  updated_at timestamptz not null default now());
+ create index if not exists app_sdr_worker_retries_unit on app_sdr_worker_retries(unit_id,needs_review);
  create index if not exists app_sdr_memory_member on app_sdr_memory_events(unit_id,member_id,created_at desc);
  `);
  })().catch(e=>{schema=null;throw e});
@@ -150,10 +155,11 @@ export async function getSdrOperations(unit:string,campaignId:string|null,page:n
  (select kind,body,outcome,created_at from app_sdr_memory_events where unit_id=x.unit_id and member_id=m.id order by created_at desc,id limit 5) ev) e on true
  where x.unit_id=$1 and x.list_id=$3 order by x.source_row,x.id limit 30 offset $4`,[unit,campaignId,p.rows[0].list_id,(page-1)*30]),
  queryDb("select count(*)::int count from app_sdr_list_contacts where unit_id=$1 and list_id=$2",[unit,p.rows[0].list_id]),
- queryDb(`select j.id,j.kind,j.state,j.due_at,j.reason,d.state dispatch_state,x.full_name,x.id contact_id from app_sdr_jobs j
+ queryDb(`select j.id,j.kind,j.state,j.due_at,j.reason,d.state dispatch_state,x.full_name,x.id contact_id,coalesce(w.attempts,0) worker_attempts,coalesce(w.needs_review,false) worker_needs_review,w.next_attempt_at from app_sdr_jobs j
  join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id join app_sdr_list_contacts x on x.id=m.contact_id and x.unit_id=m.unit_id
  left join app_sdr_dispatches d on d.job_id=j.id and d.unit_id=j.unit_id
- where j.unit_id=$1 and m.campaign_id=$2 order by case when j.state in ('queued','review') then 0 else 1 end,j.due_at,j.id limit 100`,[unit,campaignId]),
+ left join app_sdr_worker_retries w on w.job_id=j.id and w.unit_id=j.unit_id
+ where j.unit_id=$1 and m.campaign_id=$2 order by case when j.state='review' and w.needs_review then -1 when j.state in ('queued','review') then 0 else 1 end,j.due_at,j.id limit 100`,[unit,campaignId]),
  queryDb(`select l.source,count(x.id) filter(where x.state='review' and m.id is null)::int pending,
  count(x.id) filter(where x.state='excluded')::int excluded,count(m.id)::int prepared
  from app_sdr_lists l left join app_sdr_list_contacts x on x.unit_id=l.unit_id and x.list_id=l.id

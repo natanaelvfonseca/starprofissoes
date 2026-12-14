@@ -27,8 +27,8 @@ export function ensureSdrChannelSchema(){
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const path=(name:string)=>encodeURIComponent(name);
 const post=(url:string,body:unknown)=>requestEvolution(url,{method:"POST",body:JSON.stringify(body)});
-export async function state(name:string){
-  try{return evolutionConnectionState(await requestEvolution("/instance/connectionState/"+path(name)))}
+export async function state(name:string,timeoutMs?:number){
+  try{return evolutionConnectionState(await requestEvolution("/instance/connectionState/"+path(name),timeoutMs?{signal:AbortSignal.timeout(timeoutMs)}:{}))}
   catch(e){if(e instanceof EvolutionRequestError&&e.status===404)return "missing";throw e}
 }
 async function remotePhone(name:string){

@@ -1,11 +1,12 @@
 import {randomUUID} from "node:crypto";
 import type {PoolClient} from "pg";
-import {queryDb,withTransaction} from "@/lib/server/db";
+import {ensureRuntimeSchema,queryDb,withTransaction} from "@/lib/server/db";
 import {ensureSdrAttendance,generateSdrDraft,getJob} from "@/lib/server/sdr-attendance";
 import {unitLock,requireUnlocked} from "@/lib/server/sdr-operations";
 import {assertOwned,state} from "@/lib/server/sdr-channel";
 import {requestEvolution} from "@/lib/server/evolution-client";
 import {automaticFollowup,inSdrSendWindow,confirmedProviderMessage} from "@/lib/sdr-autonomous";
+import {sdrCapacity,SDR_RETRY_LIMIT,sdrRetryDelay} from "@/lib/sdr-capacity";
 import {sdrDecisionSchema,type SdrDecision} from "@/lib/sdr-intelligence";
 async function finish(c:PoolClient,j:any,unit:string,jobId:string,decision:SdrDecision,outcome:string,body:string){
  const count=await c.query("select count(*)::int n from app_sdr_jobs where unit_id=$1 and member_id=$2 and kind='followup'",[unit,j.member_id]);
@@ -51,30 +52,38 @@ async function handoff(c:PoolClient,unit:string,j:any,decision:SdrDecision){
  const inserted=await c.query("insert into app_leads(unit_id,attendance_id,full_name,phone,city,course_id,course_name_snapshot,course_value_snapshot,acquisition_channel_name_snapshot,observations,shared_queue,stage,first_contact_at,pipeline_column_id) values($1,$2,$3,$4,$5,$6,$7,$8,'SDR WhatsApp',$9,true,'Qualificado',now(),(select id from app_pipeline_columns where unit_id=$1 and pipeline_type='leads' and semantic_stage='Qualificado' order by position limit 1)) returning id",[unit,j.attendance_id,j.full_name,j.phone,j.city+" - "+j.class_state,j.course_id,j.course_name,j.price,"SDR: "+decision.summary]);
  return inserted.rows[0].id as string;
 }
-export async function runSdrAutonomous(){
+let schedulerSchema:Promise<void>|null=null;
+export function ensureSdrScheduler(){
+ return schedulerSchema??=(async()=>{
  await ensureSdrAttendance();
- // An abandoned reservation may have reached the provider. Never replay it.
- await queryDb("update app_sdr_dispatches set state='uncertain',reason='interrupted',completed_at=now() where state='reserved' and created_at<now()-interval '3 minutes'");
- await queryDb("update app_sdr_manual_messages set state='uncertain',reason='interrupted',completed_at=now() where state='reserved' and created_at<now()-interval '3 minutes'");
- const candidates=await queryDb<{unit_id:string;id:string;message:string}>(`
- select j.unit_id,j.id,case when j.kind='inbound' then coalesce((select body from app_sdr_inbound_messages i where i.unit_id=m.unit_id and i.member_id=m.id order by i.received_at desc,i.id desc limit 1),'') else '' end message
- from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
- join app_sdr_campaigns p on p.id=m.campaign_id and p.unit_id=m.unit_id
- join app_sdr_whatsapp_connections ch on ch.unit_id=j.unit_id and ch.enabled and ch.webhook_configured_at is not null
- where j.state='review' and p.status='planning' and p.autonomous and not m.human_paused and m.state not in ('closed','qualified')
- and exists(select 1 from app_system_settings s where s.key='system_locked' and s.value='false')
- and not exists(select 1 from app_system_settings s where s.key='system_locked_unit:'||j.unit_id::text and s.value<>'false')
- and not exists(select 1 from app_sdr_dispatches d where d.job_id=j.id or (d.unit_id=j.unit_id and d.member_id=m.id and d.state in ('reserved','uncertain')))
- and not exists(select 1 from app_sdr_manual_messages h where h.unit_id=m.unit_id and h.member_id=m.id and h.state in ('reserved','uncertain'))
- and not exists(select 1 from app_sdr_response_drafts d where d.job_id=j.id and d.created_at>now()-interval '90 seconds')
- order by case when j.kind='inbound' then 0 else 1 end,j.due_at,j.id limit 1`);
- if(!inSdrSendWindow(new Date())||!candidates.rowCount)return {processed:0,sent:0,handoff:0,failed:0};
- const item=candidates.rows[0],unit=item.unit_id,jobId=item.id,requestId=randomUUID(),token=randomUUID();
+ await ensureRuntimeSchema("sdr-scheduler-v1",`
+ create table if not exists app_sdr_worker_state(
+  unit_id uuid primary key references app_units(id),lease uuid,lease_until timestamptz,
+  last_started_at timestamptz,last_finished_at timestamptz,channel_state text,
+  processed integer not null default 0,sent integer not null default 0,handoff integer not null default 0,
+  failed integer not null default 0,limited integer not null default 0);
+ create index if not exists app_sdr_dispatch_hourly on app_sdr_dispatches(unit_id,created_at) where state in ('reserved','sent','uncertain','resolved');
+ `);
+ })().catch(e=>{schedulerSchema=null;throw e});
+}
+const zero=()=>({processed:0,sent:0,handoff:0,failed:0,limited:0});
+type Counts=ReturnType<typeof zero>;
+async function assertLease(c:PoolClient,unit:string,lease:string){
+ const r=await c.query("select 1 from app_sdr_worker_state where unit_id=$1 and lease=$2 and lease_until>now() for share",[unit,lease]);
+ if(!r.rowCount)throw Error("worker_lease_lost");
+}
+async function hasCapacity(c:PoolClient,unit:string){
+ const r=await c.query("select count(*)::int n from app_sdr_dispatches where unit_id=$1 and state in ('reserved','sent','uncertain','resolved') and created_at>now()-interval '1 hour'",[unit]);
+ return r.rows[0].n<sdrCapacity(process.env).hourlyAttempts;
+}
+async function processOne(item:{unit_id:string;id:string;message:string},lease:string){
+ const unit=item.unit_id,jobId=item.id,requestId=randomUUID(),token=randomUUID();
  let reserved=false,attempted=false;
  try{
   await generateSdrDraft({unit,actor:null,jobId,requestId,message:item.message});
   const result=await withTransaction(async c=>{
    const {j,decision}=await eligible(c,unit,jobId,requestId);
+   await assertLease(c,unit,lease);
    if(decision.action==="close"||decision.action==="handoff"){
     const lead=decision.action==="handoff"?await handoff(c,unit,j,decision):null;
     const outcome=decision.action==="handoff"?"qualified":"closed";
@@ -89,23 +98,25 @@ export async function runSdrAutonomous(){
    const ch=await c.query("select session_name from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null for share",[unit]);
    if(!ch.rowCount)return "skipped";
    await assertOwned(c,unit,ch.rows[0].session_name);
-   if(await state(ch.rows[0].session_name)!=="connected")return "skipped";
+   if(await state(ch.rows[0].session_name,5000)!=="connected")return "skipped";
+   if(!await hasCapacity(c,unit))return "limited";
    const r=await c.query("insert into app_sdr_dispatches(job_id,unit_id,member_id,request_id,token,state,body) values($1,$2,$3,$4,$5,'reserved',$6) on conflict do nothing returning job_id",[jobId,unit,j.member_id,requestId,token,decision.reply]);
    return r.rowCount?"reserved":"skipped";
   });
-  if(result!=="reserved")return {processed:1,sent:0,handoff:result==="handoff"?1:0,failed:0};
+  if(result!=="reserved")return {processed:1,sent:0,handoff:result==="handoff"?1:0,failed:0,limited:result==="limited"?1:0};
   reserved=true;
   // Reservation is durable before contacting the provider. Recheck under the same unit lock used by inbound/pause.
   const sent=await withTransaction(async c=>{
    const {j,decision}=await eligible(c,unit,jobId,requestId);
    const ledger=await c.query("select 1 from app_sdr_dispatches where job_id=$1 and token=$2 and state='reserved' for update",[jobId,token]);
    if(!ledger.rowCount)throw Error("reservation_lost");
+   await assertLease(c,unit,lease);
    if(!inSdrSendWindow(new Date()))throw Error("outside_window");
    const ch=await c.query("select session_name from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null for share",[unit]);
    if(!ch.rowCount)throw Error("channel_missing");
    const name=ch.rows[0].session_name;
    await assertOwned(c,unit,name);
-   if(await state(name)!=="connected")throw Error("disconnected");
+   if(await state(name,5000)!=="connected")throw Error("disconnected");
    const payload=process.env.EVOLUTION_TEXT_PAYLOAD_MODE==="legacy"?{number:j.phone,textMessage:{text:decision.reply}}:{number:j.phone,text:decision.reply};
    attempted=true;
    const response=await requestEvolution("/message/sendText/"+encodeURIComponent(name),{method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
@@ -115,10 +126,85 @@ export async function runSdrAutonomous(){
    await finish(c,j,unit,jobId,decision,j.kind==="activation"?"contacted":"conversation",decision.reply);
    return true;
   });
-  return {processed:1,sent:sent?1:0,handoff:0,failed:0};
+  return {processed:1,sent:sent?1:0,handoff:0,failed:0,limited:0};
  }catch{
   if(reserved&&attempted)await queryDb("update app_sdr_dispatches set state='uncertain',reason='verify_before_retry',completed_at=now() where job_id=$1 and token=$2 and state='reserved'",[jobId,token]).catch(()=>undefined);
   else if(reserved)await queryDb("delete from app_sdr_dispatches where job_id=$1 and token=$2 and state='reserved'",[jobId,token]).catch(()=>undefined);
-  return {processed:1,sent:0,handoff:0,failed:1};
+  return {processed:1,sent:0,handoff:0,failed:1,limited:0};
  }
+}
+
+export async function runSdrAutonomous(){
+ await ensureSdrScheduler();
+ await queryDb("update app_sdr_dispatches set state='uncertain',reason='interrupted',completed_at=now() where state='reserved' and created_at<now()-interval '3 minutes'");
+ await queryDb("update app_sdr_manual_messages set state='uncertain',reason='interrupted',completed_at=now() where state='reserved' and created_at<now()-interval '3 minutes'");
+ const config=sdrCapacity(process.env),total=zero();
+ if(!inSdrSendWindow(new Date()))return {...total,units:0};
+ // Prefer least recently served units, so new or busy units cannot starve the others.
+ const units=await queryDb<{unit_id:string;session_name:string}>(`
+ select ch.unit_id,ch.session_name from app_sdr_whatsapp_connections ch
+ left join app_sdr_worker_state w on w.unit_id=ch.unit_id
+ where ch.enabled and ch.webhook_configured_at is not null
+ and (w.lease_until is null or w.lease_until<now())
+ and exists(select 1 from app_system_settings s where s.key='system_locked' and s.value='false')
+ and not exists(select 1 from app_system_settings s where s.key='system_locked_unit:'||ch.unit_id::text and s.value<>'false')
+ and exists(select 1 from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
+ join app_sdr_campaigns p on p.id=m.campaign_id and p.unit_id=m.unit_id
+ left join app_sdr_worker_retries r on r.job_id=j.id
+ where j.unit_id=ch.unit_id and j.state='review' and p.status='planning' and p.autonomous and not m.human_paused and m.state not in ('closed','qualified')
+ and not coalesce(r.needs_review,false) and (r.next_attempt_at is null or r.next_attempt_at<=now())
+ and not exists(select 1 from app_sdr_dispatches d where d.job_id=j.id or (d.unit_id=j.unit_id and d.member_id=m.id and d.state in ('reserved','uncertain')))
+ and not exists(select 1 from app_sdr_manual_messages h where h.unit_id=m.unit_id and h.member_id=m.id and h.state in ('reserved','uncertain')))
+ order by w.last_started_at nulls first,ch.unit_id limit $1`,[config.unitWorkers]);
+ const started=Date.now();
+ await Promise.all(units.rows.map(async u=>{
+  const lease=randomUUID(),counts=zero();
+  const claimed=await queryDb(`insert into app_sdr_worker_state(unit_id,lease,lease_until,last_started_at,channel_state)
+   values($1,$2,now()+interval '2 minutes',now(),'checking')
+   on conflict(unit_id) do update set lease=excluded.lease,lease_until=excluded.lease_until,last_started_at=now(),channel_state='checking'
+   where app_sdr_worker_state.lease_until is null or app_sdr_worker_state.lease_until<now() returning unit_id`,[u.unit_id,lease]);
+  if(!claimed.rowCount)return;
+  let channelState="connected";
+  try{
+   // Check the connection once before spending model tokens; ownership is rechecked at dispatch.
+   try{
+    await withTransaction(async c=>{await unitLock(c,u.unit_id);await requireUnlocked(c,u.unit_id);await assertOwned(c,u.unit_id,u.session_name)});
+    if(await state(u.session_name,5000)!=="connected"){channelState="disconnected";return}
+   }catch{channelState="unavailable";return}
+   for(let n=0;n<config.perUnitCycle;n++){
+    // Leave sufficient time for model and provider calls before the cron timeout.
+    if(n>0&&Date.now()-started>20000)break;
+    const candidates=await queryDb<{unit_id:string;id:string;message:string}>(`
+     select j.unit_id,j.id,case when j.kind='inbound' then coalesce((select body from app_sdr_inbound_messages i where i.unit_id=m.unit_id and i.member_id=m.id order by i.received_at desc,i.id desc limit 1),'') else '' end message
+     from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
+     join app_sdr_campaigns p on p.id=m.campaign_id and p.unit_id=m.unit_id
+     left join app_sdr_worker_retries r on r.job_id=j.id
+     where j.unit_id=$1 and j.state='review' and p.status='planning' and p.autonomous and not m.human_paused and m.state not in ('closed','qualified')
+     and not coalesce(r.needs_review,false) and (r.next_attempt_at is null or r.next_attempt_at<=now())
+     and not exists(select 1 from app_sdr_dispatches d where d.job_id=j.id or (d.unit_id=j.unit_id and d.member_id=m.id and d.state in ('reserved','uncertain')))
+     and not exists(select 1 from app_sdr_manual_messages h where h.unit_id=m.unit_id and h.member_id=m.id and h.state in ('reserved','uncertain'))
+     and not exists(select 1 from app_sdr_response_drafts d where d.job_id=j.id and d.created_at>now()-interval '90 seconds')
+     and (j.kind='inbound' or (select count(*) from app_sdr_dispatches d where d.unit_id=j.unit_id and d.state in ('reserved','sent','uncertain','resolved') and d.created_at>now()-interval '1 hour')<$2)
+     order by case j.kind when 'inbound' then 0 when 'followup' then 1 else 2 end,j.due_at,j.id limit 1`,[u.unit_id,config.hourlyAttempts]);
+    const item=candidates.rows[0];if(!item)break;
+    const r=await processOne(item,lease);
+    for(const k of Object.keys(counts) as (keyof Counts)[])counts[k]+=r[k];
+    if(r.failed){
+     // Do not retry uncertain sends; ledger excludes them independently.
+     const prior=await queryDb("select attempts from app_sdr_worker_retries where job_id=$1",[item.id]);
+     const attempts=(prior.rows[0]?.attempts??0)+1;
+     await queryDb(`insert into app_sdr_worker_retries(job_id,unit_id,attempts,next_attempt_at,needs_review)
+      values($1,$2,$3,now()+make_interval(mins=>$4),$5)
+      on conflict(job_id) do update set attempts=excluded.attempts,next_attempt_at=excluded.next_attempt_at,needs_review=excluded.needs_review,updated_at=now()`,[item.id,u.unit_id,attempts,sdrRetryDelay(attempts),attempts>=SDR_RETRY_LIMIT]);
+    }
+    if(r.limited)break;
+   }
+  }catch{counts.failed++}
+  finally{
+   await queryDb(`update app_sdr_worker_state set lease=null,lease_until=null,last_finished_at=now(),channel_state=$3,
+    processed=$4,sent=$5,handoff=$6,failed=$7,limited=$8 where unit_id=$1 and lease=$2`,[u.unit_id,lease,channelState,counts.processed,counts.sent,counts.handoff,counts.failed,counts.limited]).catch(()=>undefined);
+   for(const k of Object.keys(total) as (keyof Counts)[])total[k]+=counts[k];
+  }
+ }));
+ return {...total,units:units.rowCount??0};
 }

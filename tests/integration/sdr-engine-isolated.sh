@@ -33,12 +33,13 @@ globalThis.fetch=async(input,init)=>{
  const url=typeof input==="string"?input:input instanceof URL?input.href:input.url;
  if(url.startsWith("https://api.openai.com/")){
   const req=JSON.parse(init.body),ctx=JSON.parse(req.messages[1].content);
+  if(ctx.message.includes("QA_FAIL_MODEL"))return new Response("isolated model failure",{status:503});
   const handoff=ctx.message.includes("matrícula");
   const decision={reply:"Olá! Sou a assistente virtual da Star.",action:handoff?"handoff":"reply",interest:handoff?"high":"medium",summary:"Teste isolado",nextFollowupHours:null,evidence:[]};
   return Response.json({choices:[{message:{content:JSON.stringify(decision)}}]});
  }
  if(url.startsWith("http://sdr-test.invalid/")){
-  if(url.includes("/instance/connectionState/"))return Response.json({instance:{state:"open"}});
+  if(url.includes("/instance/connectionState/"))return Response.json({instance:{state:url.includes("deadbeefdeadbeef")?"close":"open"}});
   if(url.includes("/message/sendText/")){
    const payload=JSON.parse(init.body);
    appendFileSync(process.env.SDR_TEST_SEND_LOG,JSON.stringify(payload)+"\n");
@@ -51,7 +52,7 @@ globalThis.fetch=async(input,init)=>{
 };
 JS
 export SDR_TEST_SEND_LOG="$work/sends.jsonl"
-env -i PATH="$PATH" HOME="$HOME" PORT="$appport" HOST=127.0.0.1 NODE_ENV=production DATABASE_URL="postgresql://sdrtest@127.0.0.1:$dbport/postgres" CRON_SECRET="isolated-test-secret" OPENAI_API_KEY="mock-only" EVOLUTION_API_URL="http://sdr-test.invalid" EVOLUTION_API_KEY="mock-only" SDR_TEST_SEND_LOG="$work/sends.jsonl" node --import "$work/mock.mjs" .output/server/index.mjs >"$work/app.log" 2>&1 &
+env -i PATH="$PATH" HOME="$HOME" PORT="$appport" HOST=127.0.0.1 NODE_ENV=production DATABASE_URL="postgresql://sdrtest@127.0.0.1:$dbport/postgres" CRON_SECRET="isolated-test-secret" OPENAI_API_KEY="mock-only" EVOLUTION_API_URL="http://sdr-test.invalid" EVOLUTION_API_KEY="mock-only" STAR_SDR_HOURLY_ATTEMPTS=6 SDR_TEST_SEND_LOG="$work/sends.jsonl" node --import "$work/mock.mjs" .output/server/index.mjs >"$work/app.log" 2>&1 &
 app=$!
 for n in 1 2 3 4 5 6 7 8; do curl -s -o /dev/null http://127.0.0.1:$appport/ && break; sleep 1; done
 cron(){ curl -fsS -X POST -H 'Authorization: Bearer isolated-test-secret' "http://127.0.0.1:$appport/api/cron/sdr-review"; echo; }
@@ -210,5 +211,79 @@ test "$("$psql" -At -c "select count(*) from app_sdr_preparation_batches")" = 1
 test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "${batch/true/false}" "$ops")" = 400
 echo BATCH_NO_SEND; cron
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 4
+# Enable the already prepared synthetic batch, and create a second independent unit.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+update app_sdr_campaigns set status='planning',autonomous=true where id='77777777-7777-4777-8777-777777777778';
+insert into app_units(id,name,slug) values('11111111-1111-4111-8111-111111111112','SDR QA 2','sdr-qa-2');
+insert into app_courses(id,unit_id,name,value) values('33333333-3333-4333-8333-333333333334','11111111-1111-4111-8111-111111111112','Curso QA 2',500);
+insert into app_course_attendances(id,unit_id,course_id,city,city_normalized,state,class_date) values('44444444-4444-4444-8444-444444444445','11111111-1111-4111-8111-111111111112','33333333-3333-4333-8333-333333333334','QA','qa','SP',current_date+10);
+insert into app_sdr_lists(id,unit_id,attendance_id,course_id,name,source,goal,request_id,payload_hash,input_count,invalid_count,duplicate_count) values('55555555-5555-4555-8555-555555555557','11111111-1111-4111-8111-111111111112','44444444-4444-4444-8444-444444444445','33333333-3333-4333-8333-333333333334','QA 2','Teste fictício','activation',gen_random_uuid(),'qa2',10,0,0);
+insert into app_sdr_agent_versions(id,unit_id,version,name,instructions,max_followups,status) values('66666666-6666-4666-8666-666666666667','11111111-1111-4111-8111-111111111112',1,'QA 2','Teste isolado da IA',2,'published');
+insert into app_sdr_campaigns(id,unit_id,list_id,agent_version_id,status,autonomous) values('77777777-7777-4777-8777-777777777779','11111111-1111-4111-8111-111111111112','55555555-5555-4555-8555-555555555557','66666666-6666-4666-8666-666666666667','planning',true);
+insert into app_sdr_list_contacts(unit_id,list_id,full_name,phone,source_row,state,reason)
+ select '11111111-1111-4111-8111-111111111112','55555555-5555-4555-8555-555555555557','Pessoa fictícia QA2 '||i,'5521980'||lpad(i::text,6,'0'),i,'ready','qa' from generate_series(1,10) i;
+insert into app_sdr_members(unit_id,campaign_id,contact_id,phone,permission_ref)
+ select unit_id,'77777777-7777-4777-8777-777777777779',id,phone,'Permissão fictícia de teste' from app_sdr_list_contacts where list_id='55555555-5555-4555-8555-555555555557';
+insert into app_sdr_jobs(unit_id,member_id,kind,due_at)
+ select unit_id,id,case when phone='5521980000010' then 'inbound' else 'activation' end,now() from app_sdr_members where campaign_id='77777777-7777-4777-8777-777777777779';
+insert into app_sdr_whatsapp_connections(unit_id,session_name,enabled,created_by,webhook_token,webhook_configured_at) values('11111111-1111-4111-8111-111111111112','star_sdr_11111111111141118111111111111112_abcdef0123456789',true,'22222222-2222-4222-8222-222222222222',repeat('b',64),now());
+insert into app_sdr_inbound_messages(unit_id,member_id,session_name,provider_id,phone,body,received_at)
+ select unit_id,id,'star_sdr_11111111111141118111111111111112_abcdef0123456789','qa-priority-inbound',phone,'Quanto custa?',now() from app_sdr_members where campaign_id='77777777-7777-4777-8777-777777777779' and phone='5521980000010';
+SQL
+echo PARALLEL_UNITS; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 8
+test "$("$psql" -At -c "select count(*) from app_sdr_dispatches where unit_id='11111111-1111-4111-8111-111111111112' and state='sent'")" = 2
+test "$("$psql" -At -c "select count(*) from app_sdr_dispatches d join app_sdr_jobs j on j.id=d.job_id where d.unit_id='11111111-1111-4111-8111-111111111112' and j.kind='inbound' and d.state='sent'")" = 1
+echo HOURLY_QUOTA_FIRST; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 12
+# A durable lease prevents another worker from starting the same unit.
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_worker_state set lease=gen_random_uuid(),lease_until=now()+interval '2 minutes' where unit_id='11111111-1111-4111-8111-111111111112';"
+echo LEASE_AND_QUOTA; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 12
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_worker_state set lease=null,lease_until=null where unit_id='11111111-1111-4111-8111-111111111112';"
+echo INDEPENDENT_QUOTA; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 14
+echo BOTH_QUOTAS; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 14
+test "$("$psql" -At -c "select count(*) from (select unit_id from app_sdr_dispatches where state in ('sent','uncertain') group by unit_id having count(*)=6) x")" = 2
+curl -fsS -b "$cookie" "$base&view=metrics" >"$work/capacity.json"
+python3 - "$work/capacity.json" <<'PYCAP'
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d["hourly_attempts"]==d["hourly_limit"]==6,d
+assert d["cycle_limit"]==2,d
+assert d["worker_last_run"] and d["worker_channel"]=="connected",d
+print("CAPACITY_METRICS_OK")
+PYCAP
+# Simulate time passing in the isolated ledger, then disconnect one channel.
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_dispatches set created_at=now()-interval '2 hours'; update app_sdr_whatsapp_connections set session_name='star_sdr_11111111111141118111111111111112_deadbeefdeadbeef' where unit_id='11111111-1111-4111-8111-111111111112';"
+echo DISCONNECTED_UNIT_ISOLATED; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 16
+test "$("$psql" -At -c "select channel_state from app_sdr_worker_state where unit_id='11111111-1111-4111-8111-111111111112'")" = disconnected
+echo UNIT_QUEUES_QUOTA_PRIORITY_OK
+# Fail the model before any send; prove bounded retries and isolation from other jobs.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+update app_sdr_dispatches set created_at=now()-interval '2 hours';
+with candidate as (
+ select j.id from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
+ where j.unit_id='11111111-1111-4111-8111-111111111111' and j.state='review' and j.kind='activation' and m.campaign_id='77777777-7777-4777-8777-777777777778' order by j.id limit 1
+), updated as (
+ update app_sdr_jobs set kind='inbound' where id in(select id from candidate) returning unit_id,member_id
+)
+insert into app_sdr_inbound_messages(unit_id,member_id,session_name,provider_id,phone,body,received_at)
+ select x.unit_id,x.member_id,'star_sdr_11111111111141118111111111111111_abcdef0123456789','qa-failed-model',m.phone,'QA_FAIL_MODEL',now()
+ from updated x join app_sdr_members m on m.id=x.member_id;
+SQL
+fail_job=$("$psql" -At -c "select j.id from app_sdr_jobs j join app_sdr_inbound_messages i on i.member_id=j.member_id and i.unit_id=j.unit_id where i.provider_id='qa-failed-model' and j.kind='inbound'")
+for n in 1 2 3; do
+ echo "MODEL_FAILURE_ATTEMPT=$n"; cron
+ test "$("$psql" -At -c "select attempts from app_sdr_worker_retries where job_id='$fail_job'")" = "$n"
+ "$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_worker_retries set next_attempt_at=now()-interval '1 minute' where job_id='$fail_job'; update app_sdr_response_drafts set created_at=now()-interval '2 minutes' where job_id='$fail_job';"
+done
+test "$("$psql" -At -c "select needs_review from app_sdr_worker_retries where job_id='$fail_job'")" = t
+echo HUMAN_REVIEW_AFTER_FAILURE; cron
+test "$("$psql" -At -c "select attempts from app_sdr_worker_retries where job_id='$fail_job'")" = 3
+test "$("$psql" -At -c "select count(*) from app_sdr_dispatches where job_id='$fail_job'")" = 0
+echo RETRY_LIMIT_OK
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"
