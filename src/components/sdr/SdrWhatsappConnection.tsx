@@ -136,7 +136,7 @@ export function SdrWhatsappConnection({unitId,canManage}:{
    </>}
    <div className="mt-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
      <CircleHelp className="mt-0.5 h-4 w-4 shrink-0 text-[#16006C]"/>
-     <p><strong>Envio automático desativado.</strong> Use um número exclusivo do SDR. Ao conectar, o recebimento de mensagens dos contatos aprovados é configurado automaticamente. O follow-up autônomo e o envio continuam desativados.</p>
+     <p><strong>Canal exclusivo SDR.</strong> Use um número exclusivo do SDR. Ao conectar, o recebimento de mensagens dos contatos aprovados é configurado automaticamente. As campanhas iniciadas utilizam este canal para atendimento autônomo.</p>
    </div>
   </div>:null}
  </section>;

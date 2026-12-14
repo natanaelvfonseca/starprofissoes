@@ -27,7 +27,7 @@ export function ensureSdrChannelSchema(){
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const path=(name:string)=>encodeURIComponent(name);
 const post=(url:string,body:unknown)=>requestEvolution(url,{method:"POST",body:JSON.stringify(body)});
-async function state(name:string){
+export async function state(name:string){
   try{return evolutionConnectionState(await requestEvolution("/instance/connectionState/"+path(name)))}
   catch(e){if(e instanceof EvolutionRequestError&&e.status===404)return "missing";throw e}
 }
@@ -51,7 +51,7 @@ async function lock(c:PoolClient,unit:string){
   const r=await c.query("select pg_try_advisory_xact_lock(hashtext($1)) as acquired",["sdr-channel:"+unit]);
   if(!r.rows[0]?.acquired)throw new SdrError("Já existe uma operação de conexão em andamento.",409);
 }
-async function assertOwned(c:PoolClient,unit:string,name:string){
+export async function assertOwned(c:PoolClient,unit:string,name:string){
   if(!isSdrChannelName(name,unit))throw new SdrError("Sessão SDR inválida.",409);
   // Do not touch instances registered by the CRM or Financeiro, even if data were misconfigured.
   for(const table of ["app_whatsapp_instances","app_star_whatsapp_connections"]){

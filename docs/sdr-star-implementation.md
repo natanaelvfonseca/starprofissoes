@@ -62,3 +62,12 @@
 - Endpoint POST /api/cron/sdr-review protegido pelo CRON_SECRET prepara tarefas vencidas de campanhas em planejamento, com lotes limitados e revalidação de bloqueio/eligibilidade. Não chama a IA nem envia mensagens.
 
 - A interface não possui ação de ativação de recebimento: o servidor configura o webhook e repete falhas pelo cron, preservando o isolamento por unidade.
+
+### Motor autônomo (Growup adaptada à Star)
+- Referências revisadas: Growup lib/followup/engine.ts (claim e idempotência), aplicar-inbound.ts (resposta cancela silêncio), agent/followup-turn.ts e schedule-followup.ts (guardrails e retornos).
+- Campanhas já existentes permanecem em preparação até iniciar a campanha; o comando normal de iniciar ativa o motor, sem aprovação por mensagem. Só processa contatos cuja permissão foi registrada, unidades liberadas e sessão conectada.
+- Reserva persistente antes de chamar a Evolution, revalidação de membro/conhecimento/pausa/bloqueios e horário, sem reenvio automático diante de confirmação incerta.
+- Memória registra o resultado real confirmado pelo provedor; retornos limitados ao agente e à data da turma. Encerramento não envia mais mensagens. Handoff tenta CRM compatível ou marca qualificado para intervenção; não sobrescreve consultor ou turma.
+- Pausa e retomada individual disponíveis na carteira. A rotina cron existente executa uma tarefa por rodada (até uma a cada dois minutos). Horário padrão 08h–19h de segunda a sábado em Brasília.
+
+- Homologação isolada: 272 testes automatizados aprovados, um ignorado; teste de integração PostgreSQL local com provedores simulados em tests/integration/sdr-engine-isolated.sh (envio, fila, duplicidade, pausa, bloqueio, CRM e resultado incerto).

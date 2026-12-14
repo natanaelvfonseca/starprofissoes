@@ -10,7 +10,7 @@ let schema:Promise<void>|null=null;
 export function ensureSdrAttendance(){
  return schema??=(async()=>{
  await ensureSdrInbound();
- await ensureRuntimeSchema("sdr-attendance-v1",`
+ await ensureRuntimeSchema("sdr-attendance-v2",`
  create table if not exists app_sdr_response_drafts(
  id uuid primary key default gen_random_uuid(),unit_id uuid not null references app_units(id),
  job_id uuid not null references app_sdr_jobs(id),member_id uuid not null,request_id uuid not null,
@@ -18,6 +18,7 @@ export function ensureSdrAttendance(){
  member_revision timestamptz not null,status text not null check(status in ('pending','complete','failed','stale')),
  decision jsonb,source_refs jsonb not null default '[]',created_at timestamptz not null default now(),completed_at timestamptz,
  unique(unit_id,request_id),foreign key(unit_id,member_id) references app_sdr_members(unit_id,id));
+ alter table app_sdr_response_drafts add column if not exists context_snapshot jsonb;
  create unique index if not exists app_sdr_response_draft_pending on app_sdr_response_drafts(job_id) where status='pending';
  create index if not exists app_sdr_response_drafts_job on app_sdr_response_drafts(unit_id,job_id,created_at desc);
  `);
@@ -51,9 +52,9 @@ export async function getSdrAttendance(unit:string,page:number){
  queryDb("select key,value from app_system_settings where key in ('system_locked',$1)",["system_locked_unit:"+unit])]);
  return {items:items.rows,total:total.rows[0].n,page,modelConfigured:!!process.env.OPENAI_API_KEY?.trim(),dispatchEnabled:false,systemLocked:lock.rows.find(x=>x.key==="system_locked")?.value!=="false"||lock.rows.some(x=>x.key!=="system_locked"&&x.value!=="false")};
 }
-async function getJob(c:PoolClient,unit:string,jobId:string){
+export async function getJob(c:PoolClient,unit:string,jobId:string){
  const r=await c.query(`select j.id job_id,j.kind,j.state job_state,m.id member_id,m.state member_state,m.phone,m.summary,m.updated_at member_revision,
- m.campaign_id,x.full_name,v.name agent_name,v.instructions,v.max_followups,l.course_id,l.attendance_id,
+ m.campaign_id,m.human_paused,m.contact_id,p.autonomous,x.full_name,v.name agent_name,v.instructions,v.max_followups,l.course_id,l.attendance_id,
  co.name course_name,co.value::text price,a.city,a.state class_state,a.class_date::text
  from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
  join app_sdr_campaigns p on p.id=m.campaign_id and p.unit_id=m.unit_id
@@ -69,12 +70,14 @@ async function getJob(c:PoolClient,unit:string,jobId:string){
  if(await liveEligibility(c,unit,j.phone))throw new SdrError("Contato não elegível; revise a campanha.",409);
  return j;
 }
-export async function generateSdrDraft(input:{unit:string;actor:string;jobId:string;requestId:string;message:string}){
+export async function generateSdrDraft(input:{unit:string;actor:string|null;jobId:string;requestId:string;message:string}){
  await ensureSdrAttendance();
  const reserved=await withTransaction(async c=>{
  await unitLock(c,input.unit);await requireUnlocked(c,input.unit);
  const j=await getJob(c,input.unit,input.jobId);
- const message=redactOperationalText(input.message,j.full_name);
+ if(input.actor===null&&(!j.autonomous||j.human_paused))throw new SdrError("IA pausada.",409);
+ const inbound=input.actor===null&&j.kind==="inbound"?await c.query("select body from app_sdr_inbound_messages where unit_id=$1 and member_id=$2 order by received_at desc,id desc limit 1",[input.unit,j.member_id]):null;
+ const message=redactOperationalText(inbound?.rows[0]?.body??input.message,j.full_name);
  const prior=await c.query("select d.id,d.job_id,d.context_message,d.status,d.decision,(d.member_revision=m.updated_at) current_revision from app_sdr_response_drafts d join app_sdr_members m on m.id=d.member_id and m.unit_id=d.unit_id where d.unit_id=$1 and d.request_id=$2",[input.unit,input.requestId]);
  if(prior.rowCount){const d=prior.rows[0];if(d.job_id!==j.job_id||d.context_message!==message)throw new SdrError("Solicitação já utilizada.",409);
  if(d.status==="complete"&&d.current_revision===true)return {replay:d.decision};
@@ -90,7 +93,7 @@ export async function generateSdrDraft(input:{unit:string;actor:string;jobId:str
  ts_rank_cd(to_tsvector('portuguese',title||' '||content),plainto_tsquery('portuguese',$4)) desc,created_at desc,id limit 8`,[input.unit,j.course_id,j.attendance_id,message||j.summary||j.course_name]);
  const followups=await c.query("select count(*)::int n from app_sdr_jobs where unit_id=$1 and member_id=$2 and kind='followup'",[input.unit,j.member_id]);
  const refs=sources.rows.map(s=>({id:s.id,title:s.title,version:s.version}));
- await c.query("insert into app_sdr_response_drafts(unit_id,job_id,member_id,request_id,actor_id,context_message,member_revision,status,source_refs) select $1,$2,m.id,$3,$4,$5,m.updated_at,'pending',$6::jsonb from app_sdr_members m where m.id=$7 and m.unit_id=$1",[input.unit,input.jobId,input.requestId,input.actor,message,JSON.stringify(refs),j.member_id]);
+ await c.query("insert into app_sdr_response_drafts(unit_id,job_id,member_id,request_id,actor_id,context_message,member_revision,status,source_refs,context_snapshot) select $1,$2,m.id,$3,$4,$5,m.updated_at,'pending',$6::jsonb,$8::jsonb from app_sdr_members m where m.id=$7 and m.unit_id=$1",[input.unit,input.jobId,input.requestId,input.actor,message,JSON.stringify(refs),j.member_id,JSON.stringify({course:j.course_name,price:j.price,city:j.city,state:j.class_state,date:j.class_date})]);
  return {j,message,sources:sources.rows,history:notes.rows.reverse().map(n=>({kind:n.kind,body:redactOperationalText(n.body,j.full_name),outcome:n.outcome})),followups:followups.rows[0].n};
  });
  if("replay" in reserved)return {decision:reserved.replay,replayed:true,dispatchEnabled:false};
@@ -100,6 +103,7 @@ export async function generateSdrDraft(input:{unit:string;actor:string;jobId:str
  const result=await withTransaction(async c=>{
  await unitLock(c,input.unit);await requireUnlocked(c,input.unit);
  const current=await getJob(c,input.unit,input.jobId);
+ if(input.actor===null&&(!current.autonomous||current.human_paused))throw new SdrError("IA pausada.",409);
  if(current.course_name!==j.course_name||current.price!==j.price||current.city!==j.city||current.class_state!==j.class_state||current.class_date!==j.class_date)throw new SdrError("Dados da turma mudaram. Gere nova proposta.",409);
  if(sources.length){
  const k=await c.query("select count(*)::int n from app_sdr_knowledge where unit_id=$1 and id=any($2::uuid[]) and status='published'",[input.unit,sources.map(s=>s.id)]);

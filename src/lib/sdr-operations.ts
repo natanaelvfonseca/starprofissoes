@@ -8,10 +8,12 @@ export const sdrOperationInput=z.discriminatedUnion("action",[
  z.object({action:z.literal("note"),campaignId:z.string().uuid(),contactId:z.string().uuid(),requestId:z.string().uuid(),note:z.string().trim().min(1).max(1500)}).strict(),
  z.object({action:z.literal("record"),campaignId:z.string().uuid(),contactId:z.string().uuid(),requestId:z.string().uuid(),outcome:z.enum(["contacted","conversation","qualified","closed"]),note:z.string().trim().min(3).max(1500),followupHours:z.number().int().min(1).max(168).nullable()}).strict(),
  z.object({action:z.literal("suppress"),campaignId:z.string().uuid(),contactId:z.string().uuid(),reason:z.string().trim().min(3).max(500)}).strict(),
+ z.object({action:z.literal("pauseContact"),campaignId:z.string().uuid(),contactId:z.string().uuid()}).strict(),
+ z.object({action:z.literal("resumeContact"),campaignId:z.string().uuid(),contactId:z.string().uuid()}).strict(),
  z.object({action:z.literal("tick"),campaignId:z.string().uuid()}).strict(),
 ]);
 export type SdrOperation=z.infer<typeof sdrOperationInput>;
-export const SDR_CAMPAIGN_LABELS:Record<string,string>={draft:"Rascunho",planning:"Planejamento ativo",paused:"Pausada",closed:"Encerrada"};
+export const SDR_CAMPAIGN_LABELS:Record<string,string>={draft:"Rascunho",planning:"Ativa / em preparação",paused:"Pausada",closed:"Encerrada"};
 export const SDR_JOB_LABELS:Record<string,string>={queued:"Agendado",review:"Aguardando revisão",done:"Atendimento registrado",cancelled:"Cancelado"};
 export function mayScheduleFollowup(input:{outcome:string;scheduled:number;max:number;hours:number|null}){
  if(input.hours===null)return true;

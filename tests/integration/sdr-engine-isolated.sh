@@ -1,0 +1,95 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+PGBIN="${PG_BINDIR:-$(pg_config --bindir)}"
+# Local-only, empty database. No production credentials or real network calls.
+test -f .output/server/index.mjs || { echo "Run npm run build first"; exit 1; }
+work=$(mktemp -d "${TMPDIR:-/tmp}/star-sdr-engine-test.XXXXXX")
+read -r dbport appport < <(python3 -c 'import socket; a=socket.socket(); b=socket.socket(); a.bind(("127.0.0.1",0)); b.bind(("127.0.0.1",0)); print(a.getsockname()[1],b.getsockname()[1])')
+echo "ISOLATED_TEST=$work"
+app=""
+cleanup(){ if [ -n "$app" ]; then kill "$app" 2>/dev/null || true; fi; "$PGBIN/pg_ctl" -D "$work/db" -m immediate stop >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+"$PGBIN/initdb" -D "$work/db" -U sdrtest -A trust --no-locale -E UTF8 >"$work/init.log"
+"$PGBIN/pg_ctl" -D "$work/db" -l "$work/postgres.log" -o "-h 127.0.0.1 -p $dbport -k $work" start >/dev/null
+export PGHOST=127.0.0.1 PGPORT="$dbport" PGUSER=sdrtest PGDATABASE=postgres
+psql="$PGBIN/psql"
+"$psql" -v ON_ERROR_STOP=1 -q -f db/migrations/001_auth_multitenancy.sql
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+insert into app_units(id,name,slug) values('11111111-1111-4111-8111-111111111111','SDR QA','sdr-qa');
+insert into app_users(id,email,name,role,primary_unit_id,password_hash) values('22222222-2222-4222-8222-222222222222','qa@example.invalid','QA','CEO','11111111-1111-4111-8111-111111111111','not-a-real-password');
+SQL
+cat > "$work/mock.mjs" <<'JS'
+import {appendFileSync} from "node:fs";
+// Fix only the send-window formatter for deterministic tests at any local time.
+const formatter=Intl.DateTimeFormat;
+Intl.DateTimeFormat=function(locale,options){
+ if(options?.timeZone==="America/Sao_Paulo"&&options?.hourCycle==="h23"&&options?.weekday==="short")return {formatToParts:()=>[{type:"weekday",value:"Mon"},{type:"hour",value:"10"}]};
+ return new formatter(locale,options);
+};
+Intl.DateTimeFormat.prototype=formatter.prototype;
+Intl.DateTimeFormat.supportedLocalesOf=formatter.supportedLocalesOf;
+globalThis.fetch=async(input,init)=>{
+ const url=typeof input==="string"?input:input instanceof URL?input.href:input.url;
+ if(url.startsWith("https://api.openai.com/")){
+  const req=JSON.parse(init.body),ctx=JSON.parse(req.messages[1].content);
+  const handoff=ctx.message.includes("matrícula");
+  const decision={reply:"Olá! Sou a assistente virtual da Star.",action:handoff?"handoff":"reply",interest:handoff?"high":"medium",summary:"Teste isolado",nextFollowupHours:null,evidence:[]};
+  return Response.json({choices:[{message:{content:JSON.stringify(decision)}}]});
+ }
+ if(url.startsWith("http://sdr-test.invalid/")){
+  if(url.includes("/instance/connectionState/"))return Response.json({instance:{state:"open"}});
+  if(url.includes("/message/sendText/")){
+   const payload=JSON.parse(init.body);
+   appendFileSync(process.env.SDR_TEST_SEND_LOG,JSON.stringify(payload)+"\n");
+   if(payload.number.endsWith("2222"))return Response.json({status:"unknown"});
+   return Response.json({key:{id:"mock-provider-1",fromMe:true}});
+  }
+  return Response.json({});
+ }
+ throw Error("External network denied in isolated test");
+};
+JS
+export SDR_TEST_SEND_LOG="$work/sends.jsonl"
+env -i PATH="$PATH" HOME="$HOME" PORT="$appport" HOST=127.0.0.1 NODE_ENV=production DATABASE_URL="postgresql://sdrtest@127.0.0.1:$dbport/postgres" CRON_SECRET="isolated-test-secret" OPENAI_API_KEY="mock-only" EVOLUTION_API_URL="http://sdr-test.invalid" EVOLUTION_API_KEY="mock-only" SDR_TEST_SEND_LOG="$work/sends.jsonl" node --import "$work/mock.mjs" .output/server/index.mjs >"$work/app.log" 2>&1 &
+app=$!
+for n in 1 2 3 4 5 6 7 8; do curl -s -o /dev/null http://127.0.0.1:$appport/ && break; sleep 1; done
+cron(){ curl -fsS -X POST -H 'Authorization: Bearer isolated-test-secret' "http://127.0.0.1:$appport/api/cron/sdr-review"; echo; }
+echo INITIAL; cron
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+update app_system_settings set value='false' where key='system_locked';
+insert into app_courses(id,unit_id,name,value) values('33333333-3333-4333-8333-333333333333','11111111-1111-4111-8111-111111111111','Curso QA',300);
+insert into app_course_attendances(id,unit_id,course_id,city,city_normalized,state,class_date) values('44444444-4444-4444-8444-444444444444','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','QA','qa','SP',current_date+10);
+insert into app_sdr_lists(id,unit_id,attendance_id,course_id,name,source,goal,request_id,payload_hash,input_count,invalid_count,duplicate_count) values('55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','44444444-4444-4444-8444-444444444444','33333333-3333-4333-8333-333333333333','QA','Teste fictício','activation',gen_random_uuid(),'qa',2,0,0);
+insert into app_sdr_agent_versions(id,unit_id,version,name,instructions,max_followups,status) values('66666666-6666-4666-8666-666666666666','11111111-1111-4111-8111-111111111111',1,'QA','Teste isolado da IA',2,'published');
+insert into app_sdr_campaigns(id,unit_id,list_id,agent_version_id,status,autonomous) values('77777777-7777-4777-8777-777777777777','11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555','66666666-6666-4666-8666-666666666666','planning',true);
+insert into app_sdr_list_contacts(id,unit_id,list_id,full_name,phone,source_row,state,reason) values('88888888-8888-4888-8888-888888888881','11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555','Pessoa fictícia A','5511999991111',1,'ready','qa'),('88888888-8888-4888-8888-888888888882','11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555','Pessoa fictícia B','5511999992222',2,'ready','qa');
+insert into app_sdr_members(id,unit_id,campaign_id,contact_id,phone,permission_ref,human_paused) values('99999999-9999-4999-8999-999999999991','11111111-1111-4111-8111-111111111111','77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888881','5511999991111','Permissão fictícia de teste',false),('99999999-9999-4999-8999-999999999992','11111111-1111-4111-8111-111111111111','77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888882','5511999992222','Permissão fictícia de teste',true);
+insert into app_sdr_jobs(unit_id,member_id,kind,due_at) values('11111111-1111-4111-8111-111111111111','99999999-9999-4999-8999-999999999991','activation',now()),('11111111-1111-4111-8111-111111111111','99999999-9999-4999-8999-999999999992','activation',now());
+insert into app_sdr_whatsapp_connections(unit_id,session_name,enabled,created_by,webhook_token,webhook_configured_at) values('11111111-1111-4111-8111-111111111111','star_sdr_11111111111141118111111111111111_abcdef0123456789',true,'22222222-2222-4222-8222-222222222222',repeat('a',64),now());
+SQL
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_campaigns set autonomous=false;"
+echo PREPARATION_ONLY; cron
+test ! -e "$work/sends.jsonl"
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_campaigns set autonomous=true; update app_system_settings set value='true' where key='system_locked';"
+echo LOCKED; cron
+test ! -e "$work/sends.jsonl"
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_system_settings set value='false' where key='system_locked';"
+echo FIRST_SEND; cron
+echo NO_DUPLICATE_OR_PAUSED; cron
+"$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state; select kind,state,count(*) from app_sdr_jobs group by kind,state order by kind,state;"
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 1
+test "$("$psql" -At -c "select count(*) from app_sdr_dispatches where state='sent'")" = 1
+# Trigger inbound twice using the same fictional provider id.
+payload=$(python3 -c 'import json,time;print(json.dumps({"event":"messages.upsert","instance":"star_sdr_11111111111141118111111111111111_abcdef0123456789","data":{"key":{"id":"qa-inbound-1","remoteJid":"5511999991111@s.whatsapp.net","fromMe":False},"message":{"conversation":"Quero fazer a matrícula"},"messageTimestamp":int(time.time())}}))')
+for n in 1 2; do curl -fsS -o /dev/null -w 'INBOUND=%{http_code}\n' -X POST -H 'Content-Type: application/json' --data "$payload" "http://127.0.0.1:$appport/api/webhooks/sdr-inbound?token=$(printf '%064d' 0 | tr 0 a)"; done
+test "$("$psql" -At -c "select count(*) from app_sdr_inbound_messages")" = 1
+echo HANDOFF; cron
+test "$("$psql" -At -c "select count(*) from app_leads l join app_pipeline_columns p on p.id=l.pipeline_column_id where l.acquisition_channel_name_snapshot='SDR WhatsApp' and l.shared_queue and p.semantic_stage='Qualificado'")" = 1
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_members set human_paused=false,updated_at=now() where id='99999999-9999-4999-8999-999999999992';"
+echo UNCERTAIN; cron
+echo NO_REPLAY; cron
+test "$("$psql" -At -c "select count(*) from app_sdr_dispatches where state='uncertain'")" = 1
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 2
+echo ISOLATED_E2E_OK
+"$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"
