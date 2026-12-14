@@ -1,3 +1,4 @@
+import {createSdrReadCache} from "@/lib/sdr-provider-cache";
 import {randomBytes} from "node:crypto";
 import type {PoolClient, QueryResultRow} from "pg";
 import {ensureRuntimeSchema, queryDb, withTransaction} from "@/lib/server/db";
@@ -27,18 +28,22 @@ export function ensureSdrChannelSchema(){
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const path=(name:string)=>encodeURIComponent(name);
 const post=(url:string,body:unknown)=>requestEvolution(url,{method:"POST",body:JSON.stringify(body)});
-export async function state(name:string,timeoutMs?:number){
+export async function state(name:string,timeoutMs=5000){
   try{return evolutionConnectionState(await requestEvolution("/instance/connectionState/"+path(name),timeoutMs?{signal:AbortSignal.timeout(timeoutMs)}:{}))}
   catch(e){if(e instanceof EvolutionRequestError&&e.status===404)return "missing";throw e}
 }
 async function remotePhone(name:string){
-  const data=await requestEvolution("/instance/fetchInstances?instanceName="+path(name));
+  const data=await requestEvolution("/instance/fetchInstances?instanceName="+path(name),{signal:AbortSignal.timeout(2500)});
   const rows=Array.isArray(data)?data:Array.isArray(obj(data).instances)?obj(data).instances as unknown[]:[];
   const instance=rows.map(obj).find(x=>String(x.name??x.instanceName??obj(x.instance).instanceName??obj(x.instance).name??"")===name);
   const raw=instance?.ownerJid??instance?.owner??instance?.number??obj(instance?.instance).ownerJid;
   const number=typeof raw==="string"?raw.split("@")[0].split(":")[0].replace(/\D/g,""):"";
   return /^\d{10,15}$/.test(number)?"+"+number:null;
 }
+// Only the connection screen uses these short-lived, per-session read caches.
+const screenStates=createSdrReadCache<Awaited<ReturnType<typeof state>>>(3000);
+const screenPhones=createSdrReadCache<string|null>(60000);
+function invalidateScreen(name:string){screenStates.invalidate(name);screenPhones.invalidate(name)}
 async function readChannel(unit:string){
   await ensureSdrChannelSchema();
   const r=await queryDb<Channel>("select * from app_sdr_whatsapp_connections where unit_id=$1",[unit]);
@@ -69,8 +74,9 @@ export async function connectionStatus(unit:string){
   if(!row||!base.configured)return base;
   if(!row.enabled)return {...base,status:"STOPPED"};
   try{
-    const current=await state(row.session_name);
-    if(current==="connected")return {...base,status:"WORKING",connected:true,inboundEnabled:!!row.webhook_configured_at,phoneNumber:await remotePhone(row.session_name).catch(()=>null)};
+    const current=await screenStates.read(row.session_name,()=>state(row.session_name));
+    if(current==="connected")return {...base,status:"WORKING",connected:true,inboundEnabled:!!row.webhook_configured_at,phoneNumber:await screenPhones.read(row.session_name,()=>remotePhone(row.session_name)).catch(()=>null)};
+    screenPhones.invalidate(row.session_name);
     return {...base,status:current==="missing"?"NOT_CONNECTED":"SCAN_QR_CODE",qrReady:current!=="missing"};
   }catch{return {...base,status:"UNAVAILABLE"}}
 }
@@ -87,6 +93,7 @@ export async function startConnection(unit:string,actor:string){
     await lock(c,unit);
     const r=await c.query<Channel>("select * from app_sdr_whatsapp_connections where unit_id=$1 for update",[unit]);
     const name=r.rows[0].session_name;
+    invalidateScreen(name);
     await assertOwned(c,unit,name);
     const current=await state(name);
     if(current==="missing")await post("/instance/create",{instanceName:name,token:"",qrcode:true,integration:"WHATSAPP-BAILEYS",groupsIgnore:true,rejectCall:false});
@@ -94,6 +101,7 @@ export async function startConnection(unit:string,actor:string){
     if(current!=="connected")await requestEvolution("/instance/connect/"+path(name));
     await c.query("update app_sdr_whatsapp_connections set enabled=true,webhook_configured_at=null,updated_at=now() where unit_id=$1",[unit]);
   });
+  const row=await readChannel(unit);if(row)invalidateScreen(row.session_name);
   await configureInbound(unit).catch(()=>false);
   return connectionStatus(unit);
 }
@@ -103,6 +111,7 @@ export async function stopConnection(unit:string){
     await lock(c,unit);
     const r=await c.query<Channel>("select * from app_sdr_whatsapp_connections where unit_id=$1 for update",[unit]);
     const row=r.rows[0];if(!row)return;
+    invalidateScreen(row.session_name);
     await assertOwned(c,unit,row.session_name);
     if(await state(row.session_name)!=="missing")
       await requestEvolution("/instance/logout/"+path(row.session_name),{method:"DELETE"});
@@ -139,7 +148,6 @@ async function configureInbound(unit:string){
     const row=r.rows[0];
     if(!row?.enabled||row.webhook_configured_at)return;
     await assertOwned(c,unit,row.session_name);
-    if(await state(row.session_name)==="missing")return;
     await c.query("update app_sdr_whatsapp_connections set webhook_token=coalesce(webhook_token,$2) where unit_id=$1",[unit,randomBytes(32).toString("hex")]);
   });
   return withTransaction(async c=>{

@@ -102,7 +102,7 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
    const ch=await c.query("select session_name from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null for share",[unit]);
    if(!ch.rowCount)return "skipped";
    await assertOwned(c,unit,ch.rows[0].session_name);
-   if(await state(ch.rows[0].session_name,5000)!=="connected")return "skipped";
+   // Worker preflight already checked state; recheck fresh immediately before provider send.
    if(!await hasCapacity(c,unit,policy.hourlyAttempts))return "limited";
    const r=await c.query("insert into app_sdr_dispatches(job_id,unit_id,member_id,request_id,token,state,body) values($1,$2,$3,$4,$5,'reserved',$6) on conflict do nothing returning job_id",[jobId,unit,j.member_id,requestId,token,decision.reply]);
    return r.rowCount?"reserved":"skipped";

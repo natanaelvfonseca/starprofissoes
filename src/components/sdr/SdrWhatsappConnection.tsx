@@ -32,15 +32,20 @@ export function SdrWhatsappConnection({unitId,canManage}:{
  const [notice,setNotice]=React.useState("");
  const [qrVersion,setQrVersion]=React.useState(0);
  const [qrFailed,setQrFailed]=React.useState(false);
+ const loadingRequest=React.useRef<AbortController|null>(null);
  const load=React.useCallback(async(signal?:AbortSignal)=>{
-   if(!unitId)return;
+   if(!unitId||loadingRequest.current&&!loadingRequest.current.signal.aborted)return;
+   const controller=new AbortController();loadingRequest.current=controller;
+   const abort=()=>controller.abort();
+   if(signal?.aborted)abort();else signal?.addEventListener("abort",abort,{once:true});
+   try{
    const response=await fetch("/api/sdr/whatsapp-connection?unitId="+encodeURIComponent(unitId),{
-     credentials:"same-origin",cache:"no-store",signal,
+     credentials:"same-origin",cache:"no-store",signal:controller.signal,
    });
    const data=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(data.error??"Falha ao consultar o WhatsApp.");
-   setConnection(data as Connection);
-   setError("");
+   if(!controller.signal.aborted){setConnection(data as Connection);setError("");}
+   }finally{signal?.removeEventListener("abort",abort);if(loadingRequest.current===controller)loadingRequest.current=null}
  },[unitId]);
  React.useEffect(()=>{
    if(!unitId)return;
@@ -56,12 +61,13 @@ export function SdrWhatsappConnection({unitId,canManage}:{
    if(!unitId||!connection?.configured)return;
    let mounted=true;
    const handle=window.setInterval(()=>{
-     if(!mounted || document.visibilityState==="hidden")return;
+     if(!mounted || busy || loadingRequest.current || document.visibilityState==="hidden")return;
      void load().then(()=>{setQrFailed(false);setQrVersion(v=>v+1);}).catch(()=>undefined);
    },12_000);
    return()=>{mounted=false;window.clearInterval(handle);};
- },[unitId,connection?.configured,load]);
+ },[unitId,connection?.configured,load,busy]);
  const action=async(kind:"start"|"stop")=>{
+   loadingRequest.current?.abort();
    setBusy(true);setError("");setNotice("");
    try {
      const response=await fetch("/api/sdr/whatsapp-connection",{

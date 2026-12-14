@@ -22,12 +22,12 @@ async function checkMember(c:PoolClient,unit:string,id:string){
  if((await c.query("select 1 from app_sdr_dispatches where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,id])).rowCount)throw new SdrError("Há um envio da IA pendente de verificação.",409);
  return m;
 }
-async function channel(c:PoolClient,unit:string){
+async function channel(c:PoolClient,unit:string,checkState=true){
  const r=await c.query("select session_name from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null for share",[unit]);
  if(!r.rowCount)throw new SdrError("Conecte o WhatsApp SDR da unidade.",409);
  const name=r.rows[0].session_name as string;
  await assertOwned(c,unit,name);
- if(await state(name)!=="connected")throw new SdrError("WhatsApp SDR desconectado.",409);
+ if(checkState&&await state(name)!=="connected")throw new SdrError("WhatsApp SDR desconectado.",409);
  return name;
 }
 async function recordSent(c:PoolClient,unit:string,m:any,row:any,actor:string,verified:boolean){
@@ -68,7 +68,7 @@ export async function mutateSdrManual(unit:string,actor:string,input:SdrManualIn
   }
   const m=await checkMember(c,unit,input.memberId);
   if((await c.query("select 1 from app_sdr_manual_messages where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,m.id])).rowCount)throw new SdrError("Confira o envio anterior antes de enviar novamente.",409);
-  const name=await channel(c,unit);
+  const name=await channel(c,unit,false);
   const r=await c.query("insert into app_sdr_manual_messages(unit_id,member_id,request_id,actor_id,body,session_name,state) values($1,$2,$3,$4,$5,$6,'reserved') returning id",[unit,m.id,input.requestId,actor,input.message,name]);
   await c.query("update app_sdr_members set human_paused=true,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id]);
   return {id:r.rows[0].id as string,status:"reserved",replayed:false};
