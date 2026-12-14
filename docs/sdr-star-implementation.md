@@ -85,3 +85,9 @@
 - Resultado incerto não é reenviado automaticamente: o operador deve verificar no WhatsApp e registrar se foi enviado ou não. O registro manual de conferência é identificado separadamente de uma confirmação do provedor.
 - Contatos suprimidos, transferidos, encerrados, unidades bloqueadas e turmas indisponíveis não recebem mensagens pelo chat. A retomada da IA fica bloqueada enquanto houver envio pendente de confirmação.
 - Teste de integração isolado ampliado: envio humano, idempotência, pausa, cancelamento de tarefa, histórico, proteção de sessão/origem, bloqueio de reenvio e resolução manual.
+
+### Preparação em lote
+- A ação Preparar contatos em lote abrange todos os contatos em revisão da lista (até 2.000), não apenas a página atual. Requer referência da permissão comprovada para o conjunto e confirmação única do operador; permissões distintas devem ser tratadas em listas separadas ou individualmente.
+- Revalida telefones, supressões, matrículas, responsáveis comerciais, ambiguidade no CRM e vínculo com outra campanha. Aprovados recebem membro e tarefa de ativação na mesma transação; motivos dos demais são apresentados, sem inclusão automática.
+- Campanha ativa precisa ser pausada antes de preparar novos contatos. A preparação não ativa campanha nem envia mensagens. A operação tem registro de auditoria e idempotência por solicitação e unidade.
+- Teste isolado: 600 contatos fictícios, 595 preparados, 5 impedidos (supressão, matrícula, responsável, ambiguidade, outra campanha), repetição sem duplicação de membros/tarefas e ausência de disparos na campanha em preparação.

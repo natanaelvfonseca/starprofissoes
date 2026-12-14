@@ -4,6 +4,7 @@ export const sdrOperationInput=z.discriminatedUnion("action",[
  z.object({action:z.literal("plan"),campaignId:z.string().uuid()}).strict(),
  z.object({action:z.literal("pause"),campaignId:z.string().uuid()}).strict(),
  z.object({action:z.literal("close"),campaignId:z.string().uuid()}).strict(),
+ z.object({action:z.literal("approveBatch"),campaignId:z.string().uuid(),requestId:z.string().uuid(),permissionRef:z.string().trim().min(10).max(500),permissionConfirmed:z.literal(true)}).strict(),
  z.object({action:z.literal("approve"),campaignId:z.string().uuid(),contactId:z.string().uuid(),permissionRef:z.string().trim().min(10).max(500)}).strict(),
  z.object({action:z.literal("note"),campaignId:z.string().uuid(),contactId:z.string().uuid(),requestId:z.string().uuid(),note:z.string().trim().min(1).max(1500)}).strict(),
  z.object({action:z.literal("record"),campaignId:z.string().uuid(),contactId:z.string().uuid(),requestId:z.string().uuid(),outcome:z.enum(["contacted","conversation","qualified","closed"]),note:z.string().trim().min(3).max(1500),followupHours:z.number().int().min(1).max(168).nullable()}).strict(),

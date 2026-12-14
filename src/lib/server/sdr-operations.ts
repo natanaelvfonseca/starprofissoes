@@ -10,7 +10,7 @@ let schema:Promise<void>|null=null;
 export function ensureSdrOperations(){
  return schema??=(async()=>{
  await ensureSdrIntelligence();await ensureSystemSettingsSchema();
- await ensureRuntimeSchema("sdr-operations-v3",`
+ await ensureRuntimeSchema("sdr-operations-v4",`
  create table if not exists app_sdr_campaigns(
  id uuid primary key default gen_random_uuid(),unit_id uuid not null references app_units(id),
  list_id uuid not null,agent_version_id uuid not null,status text not null default 'draft' check(status in ('draft','planning','paused','closed')),
@@ -64,6 +64,11 @@ export function ensureSdrOperations(){
   unique(unit_id,request_id),foreign key(unit_id,member_id) references app_sdr_members(unit_id,id));
  create index if not exists app_sdr_manual_member on app_sdr_manual_messages(unit_id,member_id,created_at desc);
  create unique index if not exists app_sdr_manual_one_pending on app_sdr_manual_messages(member_id) where state in ('reserved','uncertain');
+ create table if not exists app_sdr_preparation_batches(
+  id uuid primary key default gen_random_uuid(),unit_id uuid not null,campaign_id uuid not null,
+  request_id uuid not null,actor_id uuid references app_users(id),permission_ref text not null,
+  result jsonb not null,created_at timestamptz not null default now(),
+  unique(unit_id,request_id),foreign key(unit_id,campaign_id) references app_sdr_campaigns(unit_id,id));
  create index if not exists app_sdr_memory_member on app_sdr_memory_events(unit_id,member_id,created_at desc);
  `);
  })().catch(e=>{schema=null;throw e});
@@ -135,7 +140,7 @@ export async function getSdrOperations(unit:string,campaignId:string|null,page:n
  }
  const p=await queryDb("select id,list_id,status,autonomous from app_sdr_campaigns where unit_id=$1 and id=$2",[unit,campaignId]);
  if(!p.rowCount)throw new SdrError("Campanha não encontrada.",404);
- const [rows,total,jobs]=await Promise.all([
+ const [rows,total,jobs,batchSummary]=await Promise.all([
  queryDb(`select x.id,x.full_name,x.phone,x.state,x.reason,m.id member_id,m.state member_state,m.summary,m.human_paused,
  (select d.state from app_sdr_dispatches d where d.unit_id=m.unit_id and d.member_id=m.id and d.state in ('uncertain','reserved') order by d.created_at desc limit 1) dispatch_attention,
  s.phone is not null suppressed,exists(select 1 from app_sdr_jobs j where j.unit_id=x.unit_id and j.member_id=m.id and j.state='review') job_in_review,coalesce(e.items,'[]'::jsonb) events
@@ -148,8 +153,13 @@ export async function getSdrOperations(unit:string,campaignId:string|null,page:n
  queryDb(`select j.id,j.kind,j.state,j.due_at,j.reason,d.state dispatch_state,x.full_name,x.id contact_id from app_sdr_jobs j
  join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id join app_sdr_list_contacts x on x.id=m.contact_id and x.unit_id=m.unit_id
  left join app_sdr_dispatches d on d.job_id=j.id and d.unit_id=j.unit_id
- where j.unit_id=$1 and m.campaign_id=$2 order by case when j.state in ('queued','review') then 0 else 1 end,j.due_at,j.id limit 100`,[unit,campaignId])]);
- return {campaign:p.rows[0],contacts:rows.rows,total:total.rows[0].count,page,jobs:jobs.rows,dispatchEnabled:false};
+ where j.unit_id=$1 and m.campaign_id=$2 order by case when j.state in ('queued','review') then 0 else 1 end,j.due_at,j.id limit 100`,[unit,campaignId]),
+ queryDb(`select l.source,count(x.id) filter(where x.state='review' and m.id is null)::int pending,
+ count(x.id) filter(where x.state='excluded')::int excluded,count(m.id)::int prepared
+ from app_sdr_lists l left join app_sdr_list_contacts x on x.unit_id=l.unit_id and x.list_id=l.id
+ left join app_sdr_members m on m.unit_id=x.unit_id and m.contact_id=x.id and m.campaign_id=$2
+ where l.unit_id=$1 and l.id=$3 group by l.id,l.source`,[unit,campaignId,p.rows[0].list_id])]);
+ return {campaign:p.rows[0],contacts:rows.rows,total:total.rows[0].count,page,jobs:jobs.rows,batch:batchSummary.rows[0],dispatchEnabled:false};
 }
 export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperation){
  await ensureSdrOperations();
@@ -167,6 +177,59 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  return {id:r.rows[0].id,replayed:false};
  }
  const p=await campaign(c,unit,op.campaignId);
+ if(op.action==="approveBatch"){
+  await requireUnlocked(c,unit);
+  const previous=await c.query("select campaign_id,actor_id,permission_ref,result from app_sdr_preparation_batches where unit_id=$1 and request_id=$2",[unit,op.requestId]);
+  if(previous.rowCount){
+   const r=previous.rows[0];
+   if(r.campaign_id!==p.id||r.actor_id!==actor||r.permission_ref!==op.permissionRef)throw new SdrError("Solicitação de lote já utilizada.",409);
+   return {...r.result,replayed:true};
+  }
+  if(p.status==="closed"||p.autonomous)throw new SdrError("Pause a campanha antes de preparar novos contatos.",409);
+  if(!p.class_available||p.list_status!=="draft")throw new SdrError("Turma ou lista indisponível.",409);
+  const rows=await c.query<{id:string;phone:string}>(`select x.id,x.phone from app_sdr_list_contacts x
+   where x.unit_id=$1 and x.list_id=$2 and x.state='review'
+   and not exists(select 1 from app_sdr_members m where m.unit_id=x.unit_id and m.campaign_id=$3 and m.contact_id=x.id)
+   order by x.source_row,x.id for update of x`,[unit,p.list_id,p.id]);
+  if(rows.rows.length>2000)throw new SdrError("Lista excede o limite de 2.000 contatos.",409);
+  const reasons:Record<string,number>={};
+  const denied:Array<{id:string;reason:string}>=[];
+  const approved:Array<{id:string;phone:string}>=[];
+  const phones=rows.rows.map(x=>x.phone).filter(phone=>canonicalSdrPhone(phone)===phone);
+  const variants=[...new Set(phones.flatMap(phone=>[phone,phone.slice(2)]))];
+  // Re-evaluate the complete batch against the current CRM, not import-time snapshots.
+  const crm=await c.query<{id:string;phone:string;phone2:string|null;stage:string;assigned:boolean}>(`select id,phone,phone2,stage,(created_by is not null and not shared_queue) assigned from app_leads
+   where unit_id=$1 and (regexp_replace(phone,'[^0-9]','','g')=any($2::text[]) or regexp_replace(coalesce(phone2,''),'[^0-9]','','g')=any($2::text[])) for share`,[unit,variants]);
+  const matches=new Map<string,Map<string,{id:string;stage:string;assigned:boolean}>>();
+  const variantMap=new Map<string,string>();
+  for(const phone of phones){variantMap.set(phone,phone);variantMap.set(phone.slice(2),phone)}
+  for(const lead of crm.rows)for(const raw of [lead.phone,lead.phone2]){
+   const phone=variantMap.get((raw??"").replace(/\D/g,""));if(!phone)continue;
+   const entries=matches.get(phone)??new Map();entries.set(lead.id,lead);matches.set(phone,entries);
+  }
+  const suppressed=new Set((await c.query("select phone from app_sdr_suppressions where unit_id=$1 and phone=any($2::text[])",[unit,phones])).rows.map(r=>r.phone));
+  const active=new Set((await c.query("select phone from app_sdr_members where unit_id=$1 and phone=any($2::text[]) and state<>'closed'",[unit,phones])).rows.map(r=>r.phone));
+  for(const x of rows.rows){
+   const classified=classifySdrMatch(Array.from(matches.get(x.phone)?.values()??[]));
+   const reason=canonicalSdrPhone(x.phone)!==x.phone?"invalid":suppressed.has(x.phone)?"suppressed":classified.state==="excluded"?classified.reason:active.has(x.phone)?"active_campaign":null;
+   if(reason){denied.push({id:x.id,reason});reasons[reason]=(reasons[reason]??0)+1}
+   else approved.push(x);
+  }
+  // Persist one audit reference per contact. The operator attests the reference covers the entire list.
+  const inserted=await c.query<{id:string;contact_id:string}>(`insert into app_sdr_members(unit_id,campaign_id,contact_id,phone,permission_ref,approved_by)
+   select $1,$2,x.id,x.phone,$3,$4 from unnest($5::uuid[],$6::text[]) as x(id,phone)
+   on conflict do nothing returning id,contact_id`,[unit,p.id,op.permissionRef,actor,approved.map(x=>x.id),approved.map(x=>x.phone)]);
+  const insertedIds=new Set(inserted.rows.map(x=>x.contact_id));
+  for(const x of approved)if(!insertedIds.has(x.id)){denied.push({id:x.id,reason:"active_campaign"});reasons.active_campaign=(reasons.active_campaign??0)+1}
+  await c.query("update app_sdr_list_contacts set state='ready',reason='batch_permission' where unit_id=$1 and list_id=$2 and id=any($3::uuid[])",[unit,p.list_id,inserted.rows.map(x=>x.contact_id)]);
+  await c.query("insert into app_sdr_jobs(unit_id,member_id,kind,due_at) select $1,id,'activation',now() from unnest($2::uuid[]) as t(id)",[unit,inserted.rows.map(x=>x.id)]);
+  // Dynamic exclusions remain available for a future explicit review, never enrolled automatically.
+  await c.query(`update app_sdr_list_contacts x set reason=t.reason,state=case when t.reason='suppressed' then 'excluded' else x.state end
+   from unnest($3::uuid[],$4::text[]) t(id,reason) where x.unit_id=$1 and x.list_id=$2 and x.id=t.id`,[unit,p.list_id,denied.map(x=>x.id),denied.map(x=>x.reason)]);
+  const result={prepared:inserted.rowCount??0,skipped:denied.length,reasons,examined:rows.rows.length,dispatchEnabled:false};
+  await c.query("insert into app_sdr_preparation_batches(unit_id,campaign_id,request_id,actor_id,permission_ref,result) values($1,$2,$3,$4,$5,$6::jsonb)",[unit,p.id,op.requestId,actor,op.permissionRef,JSON.stringify(result)]);
+  return {...result,replayed:false};
+ }
  if(op.action==="plan"||op.action==="pause"||op.action==="close"){
  if(p.status==="closed")throw new SdrError("Campanha encerrada.",409);
  if(op.action==="plan"){await requireUnlocked(c,unit);if(!p.class_available||p.list_status!=="draft")throw new SdrError("Turma ou lista indisponível.",409)}

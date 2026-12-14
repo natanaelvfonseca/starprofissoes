@@ -168,5 +168,47 @@ resolve_id=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["id"
 manual "{\"unitId\":\"11111111-1111-4111-8111-111111111111\",\"action\":\"resolveManual\",\"memberId\":\"99999999-9999-4999-8999-999999999994\",\"messageId\":\"$resolve_id\",\"resolution\":\"verified_not_sent\"}" >"$work/resolved.json"
 test "$("$psql" -At -c "select state from app_sdr_manual_messages where id='$resolve_id'")" = verified_not_sent
 echo MANUAL_RESOLUTION_OK
+# Prepare a large fictional list atomically, preserving live CRM and suppression exclusions.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+insert into app_sdr_lists(id,unit_id,attendance_id,course_id,name,source,goal,request_id,payload_hash,input_count,invalid_count,duplicate_count)
+ values('55555555-5555-4555-8555-555555555556','11111111-1111-4111-8111-111111111111','44444444-4444-4444-8444-444444444444','33333333-3333-4333-8333-333333333333','Lote QA','Origem fictícia verificada','activation',gen_random_uuid(),'qa-batch',600,0,0);
+insert into app_sdr_campaigns(id,unit_id,list_id,agent_version_id,status,autonomous) values('77777777-7777-4777-8777-777777777778','11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555556','66666666-6666-4666-8666-666666666666','draft',false);
+insert into app_sdr_list_contacts(unit_id,list_id,full_name,phone,source_row,state,reason)
+ select '11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555556','Pessoa fictícia '||i,'5511980'||lpad(i::text,6,'0'),i,'review','new' from generate_series(1,599) i;
+insert into app_sdr_list_contacts(unit_id,list_id,full_name,phone,source_row,state,reason)
+ values('11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555556','Duplicado de outra campanha','5511999993333',600,'review','new');
+insert into app_sdr_suppressions(unit_id,phone,reason) values('11111111-1111-4111-8111-111111111111','5511980000001','qa-optout');
+-- Existing enrolled/assigned/ambiguous CRM records are seeded via the live table.
+insert into app_leads(unit_id,full_name,phone,stage) values
+('11111111-1111-4111-8111-111111111111','Matriculado QA','5511980000002','Matriculado'),
+('11111111-1111-4111-8111-111111111111','Ambíguo A','5511980000004','Novo lead'),
+('11111111-1111-4111-8111-111111111111','Ambíguo B','11980000004','Novo lead');
+insert into app_leads(unit_id,full_name,phone,stage,created_by) values
+('11111111-1111-4111-8111-111111111111','Atribuído QA','5511980000003','Novo lead','22222222-2222-4222-8222-222222222222');
+SQL
+ops="http://127.0.0.1:$appport/api/sdr/operations"
+batch='{"unitId":"11111111-1111-4111-8111-111111111111","action":"approveBatch","campaignId":"77777777-7777-4777-8777-777777777778","requestId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","permissionRef":"Permissão fictícia para QA em lote","permissionConfirmed":true}'
+batchpost(){ curl -fsS -b "$cookie" -H 'Content-Type: application/json' -X POST --data "$1" "$ops"; }
+batchpost "$batch" >"$work/batch.json"
+batchpost "$batch" >"$work/batchreplay.json"
+curl -fsS -b "$cookie" "$ops?unitId=11111111-1111-4111-8111-111111111111&campaignId=77777777-7777-4777-8777-777777777778" >"$work/batchdetail.json"
+python3 - "$work" <<'PYBATCH'
+import json,sys,pathlib
+p=pathlib.Path(sys.argv[1])
+get=lambda name:json.loads((p/(name+".json")).read_text())
+r=get("batch")
+assert (r["examined"],r["prepared"],r["skipped"])==(600,595,5),r
+assert r["reasons"]=={"suppressed":1,"enrolled":1,"assigned":1,"ambiguous":1,"active_campaign":1},r
+assert get("batchreplay")["replayed"]==True
+assert get("batchdetail")["batch"]["prepared"]==595
+assert get("batchdetail")["batch"]["pending"]==4
+print("BATCH_600_CONTACTS_OK")
+PYBATCH
+test "$("$psql" -At -c "select count(*) from app_sdr_members where campaign_id='77777777-7777-4777-8777-777777777778'")" = 595
+test "$("$psql" -At -c "select count(*) from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id where m.campaign_id='77777777-7777-4777-8777-777777777778'")" = 595
+test "$("$psql" -At -c "select count(*) from app_sdr_preparation_batches")" = 1
+test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "${batch/true/false}" "$ops")" = 400
+echo BATCH_NO_SEND; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 4
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"
