@@ -42,7 +42,7 @@ globalThis.fetch=async(input,init)=>{
   if(url.includes("/message/sendText/")){
    const payload=JSON.parse(init.body);
    appendFileSync(process.env.SDR_TEST_SEND_LOG,JSON.stringify(payload)+"\n");
-   if(payload.number.endsWith("2222"))return Response.json({status:"unknown"});
+   if((payload.number.endsWith("2222")||payload.number.endsWith("4444")))return Response.json({status:"unknown"});
    return Response.json({key:{id:"mock-provider-1",fromMe:true}});
   }
   return Response.json({});
@@ -119,5 +119,54 @@ print("INBOX_KANBAN_METRICS_OK")
 PYTEST
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base&view=metrics")" = 401
 test "$(curl -s -b "$cookie" -o /dev/null -w '%{http_code}' "$base&view=thread&member=99999999-9999-4999-8999-999999999999")" = 404
+# Manual chat: independent ledger, human pause, confirmed and uncertain provider outcomes.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+insert into app_sdr_list_contacts(id,unit_id,list_id,full_name,phone,source_row,state,reason) values
+('88888888-8888-4888-8888-888888888883','11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555','Pessoa fictícia C','5511999993333',3,'ready','qa'),
+('88888888-8888-4888-8888-888888888884','11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555','Pessoa fictícia D','5511999994444',4,'ready','qa');
+insert into app_sdr_members(id,unit_id,campaign_id,contact_id,phone,permission_ref) values
+('99999999-9999-4999-8999-999999999993','11111111-1111-4111-8111-111111111111','77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888883','5511999993333','Permissão fictícia de teste'),
+('99999999-9999-4999-8999-999999999994','11111111-1111-4111-8111-111111111111','77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888884','5511999994444','Permissão fictícia de teste');
+insert into app_sdr_jobs(unit_id,member_id,kind,due_at) values
+('11111111-1111-4111-8111-111111111111','99999999-9999-4999-8999-999999999993','activation',now()),
+('11111111-1111-4111-8111-111111111111','99999999-9999-4999-8999-999999999994','activation',now());
+SQL
+post="http://127.0.0.1:$appport/api/sdr/attendance"
+manual(){ curl -fsS -b "$cookie" -H 'Content-Type: application/json' -X POST --data "$1" "$post"; }
+send3='{"unitId":"11111111-1111-4111-8111-111111111111","action":"sendManual","memberId":"99999999-9999-4999-8999-999999999993","requestId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3","message":"Mensagem humana fictícia"}'
+send4='{"unitId":"11111111-1111-4111-8111-111111111111","action":"sendManual","memberId":"99999999-9999-4999-8999-999999999994","requestId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4","message":"Teste de envio incerto"}'
+manual "$send3" >"$work/manual3.json"
+manual "$send3" >"$work/replay3.json"
+manual "$send4" >"$work/manual4.json"
+manual "$send4" >"$work/replay4.json"
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 4
+test "$("$psql" -At -c "select human_paused from app_sdr_members where id='99999999-9999-4999-8999-999999999993'")" = t
+test "$("$psql" -At -c "select state from app_sdr_jobs where member_id='99999999-9999-4999-8999-999999999993'")" = cancelled
+test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "$send3" -H 'Origin: https://untrusted.invalid' "$post")" = 403
+test "$(curl -s -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "$send3" "$post")" = 401
+test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "${send4/aaaaaaaaaaa4/aaaaaaaaaaa5}" "$post")" = 409
+curl -fsS -b "$cookie" "$base&view=thread&member=99999999-9999-4999-8999-999999999993" >"$work/humanthread.json"
+curl -fsS -b "$cookie" "$base&view=thread&member=99999999-9999-4999-8999-999999999994" >"$work/uncertainthread.json"
+python3 - "$work" <<'PYMANUAL'
+import json,sys,pathlib
+p=pathlib.Path(sys.argv[1])
+get=lambda name:json.loads((p/(name+".json")).read_text())
+assert get("manual3")["status"]=="sent",get("manual3")
+assert get("replay3")["replayed"]==True
+assert get("manual4")["status"]=="uncertain",get("manual4")
+assert get("replay4")["replayed"]==True
+t=get("humanthread")
+assert t["contact"]["human_paused"]==True
+assert sum(x["kind"]=="human" for x in t["messages"])==1
+assert sum(x["kind"]=="note" for x in t["messages"])==0
+assert get("uncertainthread")["contact"]["manual_attention"]["state"]=="uncertain"
+print("MANUAL_CHAT_LEDGER_OK")
+PYMANUAL
+echo NO_AI_WHILE_HUMAN; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 4
+resolve_id=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["id"])' "$work/manual4.json")
+manual "{\"unitId\":\"11111111-1111-4111-8111-111111111111\",\"action\":\"resolveManual\",\"memberId\":\"99999999-9999-4999-8999-999999999994\",\"messageId\":\"$resolve_id\",\"resolution\":\"verified_not_sent\"}" >"$work/resolved.json"
+test "$("$psql" -At -c "select state from app_sdr_manual_messages where id='$resolve_id'")" = verified_not_sent
+echo MANUAL_RESOLUTION_OK
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"

@@ -10,7 +10,7 @@ let schema:Promise<void>|null=null;
 export function ensureSdrOperations(){
  return schema??=(async()=>{
  await ensureSdrIntelligence();await ensureSystemSettingsSchema();
- await ensureRuntimeSchema("sdr-operations-v2",`
+ await ensureRuntimeSchema("sdr-operations-v3",`
  create table if not exists app_sdr_campaigns(
  id uuid primary key default gen_random_uuid(),unit_id uuid not null references app_units(id),
  list_id uuid not null,agent_version_id uuid not null,status text not null default 'draft' check(status in ('draft','planning','paused','closed')),
@@ -55,6 +55,15 @@ export function ensureSdrOperations(){
    );
    create index if not exists app_sdr_dispatch_member on app_sdr_dispatches(unit_id,member_id,created_at desc);
 
+ create table if not exists app_sdr_manual_messages(
+  id uuid primary key default gen_random_uuid(),unit_id uuid not null,member_id uuid not null,
+  request_id uuid not null,actor_id uuid references app_users(id),body text not null,
+  session_name text not null,state text not null check(state in ('reserved','sent','uncertain','failed','verified_sent','verified_not_sent')),
+  provider_id text,reason text,created_at timestamptz not null default now(),completed_at timestamptz,
+  resolved_by uuid references app_users(id),resolved_at timestamptz,
+  unique(unit_id,request_id),foreign key(unit_id,member_id) references app_sdr_members(unit_id,id));
+ create index if not exists app_sdr_manual_member on app_sdr_manual_messages(unit_id,member_id,created_at desc);
+ create unique index if not exists app_sdr_manual_one_pending on app_sdr_manual_messages(member_id) where state in ('reserved','uncertain');
  create index if not exists app_sdr_memory_member on app_sdr_memory_events(unit_id,member_id,created_at desc);
  `);
  })().catch(e=>{schema=null;throw e});
@@ -211,6 +220,12 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  const m=await member(c,unit,p.id,x.id);
  if(op.action==="pauseContact"||op.action==="resumeContact"){
   if(m.state==="closed"||m.state==="qualified")throw new SdrError("Contato encerrado ou transferido.",409);
+  if(op.action==="resumeContact"){
+   await requireUnlocked(c,unit);
+   if((await c.query("select 1 from app_sdr_manual_messages where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,m.id])).rowCount)throw new SdrError("Verifique o envio manual pendente antes de retomar a IA.",409);
+   if((await c.query("select 1 from app_sdr_dispatches where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,m.id])).rowCount)throw new SdrError("Verifique o envio da IA antes de retomar.",409);
+   if(await liveEligibility(c,unit,m.phone))throw new SdrError("Contato não elegível.",409);
+  }
   await c.query("update app_sdr_members set human_paused=$3,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id,op.action==="pauseContact"]);
   return {saved:true};
  }

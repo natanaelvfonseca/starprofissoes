@@ -3,6 +3,8 @@ import {getSessionFromRequest} from "@/lib/server/auth";
 import {getUnitFromRequest,getUnitFromBody} from "@/lib/server/commercial-schema";
 import {isSameOriginMutation} from "@/lib/request-security";
 import {canAccessSdr} from "@/lib/sdr";
+import {sdrManualInput} from "@/lib/sdr-manual";
+import {mutateSdrManual} from "@/lib/server/sdr-manual";
 import {sdrDraftInput} from "@/lib/sdr-attendance";
 import {SdrError} from "@/lib/server/sdr";
 import {getSdrInbox,getSdrThread,getSdrMetrics} from "@/lib/server/sdr-inbox";
@@ -35,6 +37,7 @@ export const Route=createFileRoute("/api/sdr/attendance")({server:{handlers:{
  try{const raw=await request.text();if(raw.length>10000)return fail("Dados excedem o limite.",413);
  const b=JSON.parse(raw);if(!b||typeof b!=="object")return fail("Dados inválidos.",400);
  const {unitId,...payload}=b,u=getUnitFromBody(s,unitId);if(!u)return fail("Unidade indisponível.",403);
+ if(payload.action==="sendManual"||payload.action==="resolveManual"){const m=sdrManualInput.safeParse(payload);if(!m.success)return fail("Mensagem ou solicitação inválida.",400);return Response.json(await mutateSdrManual(u.id,s.user.id,m.data),{headers})}
  const p=sdrDraftInput.safeParse(payload);if(!p.success)return fail("Dados inválidos.",400);
  return Response.json(await generateSdrDraft({unit:u.id,actor:s.user.id,...p.data}),{headers})
  }catch(e){return e instanceof SyntaxError?fail("Dados inválidos.",400):handle(e)}

@@ -78,3 +78,10 @@
 - Kanban refletindo o estado real dos contatos vinculados a campanhas; sem movimentação manual que ignore elegibilidade.
 - Indicadores acumulados por telefone único e por unidade: importação, envio confirmado, resposta, qualificação, transferência registrada e matrícula vinculada ao CRM. As etapas não são necessariamente subconjuntos umas das outras.
 - APIs autenticadas de leitura mantêm os limites de unidade e a revisão assistida original. Integração isolada verifica conversa, Kanban, métricas, 401 sem sessão e 404 para membro inexistente.
+
+### Envio humano no chat SDR
+- O operador autorizado pode enviar texto ao contato elegível pelo WhatsApp exclusivo da unidade. A reserva durável pausa a IA individualmente antes do envio e utiliza a mesma trava transacional do motor autônomo.
+- Mensagens humanas confirmadas aparecem separadas das mensagens da IA; o histórico da IA inclui o texto humano. Tarefas anteriores são canceladas após confirmação; novos recebimentos permanecem disponíveis para retomada.
+- Resultado incerto não é reenviado automaticamente: o operador deve verificar no WhatsApp e registrar se foi enviado ou não. O registro manual de conferência é identificado separadamente de uma confirmação do provedor.
+- Contatos suprimidos, transferidos, encerrados, unidades bloqueadas e turmas indisponíveis não recebem mensagens pelo chat. A retomada da IA fica bloqueada enquanto houver envio pendente de confirmação.
+- Teste de integração isolado ampliado: envio humano, idempotência, pausa, cancelamento de tarefa, histórico, proteção de sessão/origem, bloqueio de reenvio e resolução manual.

@@ -25,6 +25,7 @@ async function eligible(c:PoolClient,unit:string,jobId:string,requestId:string){
  await unitLock(c,unit);await requireUnlocked(c,unit);
  const j=await getJob(c,unit,jobId);
  if(!j.autonomous||j.human_paused)throw Error("paused");
+ if((await c.query("select 1 from app_sdr_manual_messages where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,j.member_id])).rowCount)throw Error("manual_pending");
  const r=await c.query("select d.decision,d.source_refs,d.context_snapshot from app_sdr_response_drafts d join app_sdr_members m on m.id=d.member_id and m.unit_id=d.unit_id where d.unit_id=$1 and d.job_id=$2 and d.request_id=$3 and d.status='complete' and d.member_revision=m.updated_at",[unit,jobId,requestId]);
  if(!r.rowCount)throw Error("stale");
  const snapshot=r.rows[0].context_snapshot;
@@ -54,6 +55,7 @@ export async function runSdrAutonomous(){
  await ensureSdrAttendance();
  // An abandoned reservation may have reached the provider. Never replay it.
  await queryDb("update app_sdr_dispatches set state='uncertain',reason='interrupted',completed_at=now() where state='reserved' and created_at<now()-interval '3 minutes'");
+ await queryDb("update app_sdr_manual_messages set state='uncertain',reason='interrupted',completed_at=now() where state='reserved' and created_at<now()-interval '3 minutes'");
  const candidates=await queryDb<{unit_id:string;id:string;message:string}>(`
  select j.unit_id,j.id,case when j.kind='inbound' then coalesce((select body from app_sdr_inbound_messages i where i.unit_id=m.unit_id and i.member_id=m.id order by i.received_at desc,i.id desc limit 1),'') else '' end message
  from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
@@ -63,6 +65,7 @@ export async function runSdrAutonomous(){
  and exists(select 1 from app_system_settings s where s.key='system_locked' and s.value='false')
  and not exists(select 1 from app_system_settings s where s.key='system_locked_unit:'||j.unit_id::text and s.value<>'false')
  and not exists(select 1 from app_sdr_dispatches d where d.job_id=j.id or (d.unit_id=j.unit_id and d.member_id=m.id and d.state in ('reserved','uncertain')))
+ and not exists(select 1 from app_sdr_manual_messages h where h.unit_id=m.unit_id and h.member_id=m.id and h.state in ('reserved','uncertain'))
  and not exists(select 1 from app_sdr_response_drafts d where d.job_id=j.id and d.created_at>now()-interval '90 seconds')
  order by case when j.kind='inbound' then 0 else 1 end,j.due_at,j.id limit 1`);
  if(!inSdrSendWindow(new Date())||!candidates.rowCount)return {processed:0,sent:0,handoff:0,failed:0};

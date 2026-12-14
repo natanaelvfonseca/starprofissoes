@@ -22,7 +22,8 @@ export async function getSdrInbox(unit:string,page:number,stage:string,search:st
  m.human_paused,p.autonomous,p.status campaign_status,l.name campaign_name,co.name course_name,a.class_date::text,
  m.updated_at,s.phone is not null suppressed,
  (select i.body from app_sdr_inbound_messages i where i.unit_id=m.unit_id and i.member_id=m.id order by i.received_at desc,i.id desc limit 1) last_inbound,
- (select d.body from app_sdr_dispatches d where d.unit_id=m.unit_id and d.member_id=m.id and d.state='sent' order by d.completed_at desc,d.job_id limit 1) last_outbound
+ (select t.body from (select d.body,d.completed_at at from app_sdr_dispatches d where d.unit_id=m.unit_id and d.member_id=m.id and d.state='sent'
+ union all select h.body,h.completed_at at from app_sdr_manual_messages h where h.unit_id=m.unit_id and h.member_id=m.id and h.state in ('sent','verified_sent')) t order by t.at desc limit 1) last_outbound
  ${base} ${filter} order by m.updated_at desc,m.id limit 30 offset $4`,[...args,(page-1)*30]),
  queryDb(`select count(*)::int total ${base} ${filter}`,args),
  queryDb(`select x.state,count(*)::int count ${base} where m.unit_id=$1 group by x.state`,[unit]),
@@ -37,7 +38,8 @@ export async function getSdrThread(unit:string,member:string,before:string|null)
  m.human_paused,p.autonomous,p.status campaign_status,l.name campaign_name,co.name course_name,co.value::text price,a.class_date::text,a.city,a.state region,
  m.summary,m.updated_at,s.phone is not null suppressed,
  (select min(j.due_at) from app_sdr_jobs j where j.unit_id=m.unit_id and j.member_id=m.id and j.state in ('queued','review')) next_task,
- exists(select 1 from app_sdr_dispatches d where d.unit_id=m.unit_id and d.member_id=m.id and d.state in ('uncertain','reserved')) dispatch_attention
+ exists(select 1 from app_sdr_dispatches d where d.unit_id=m.unit_id and d.member_id=m.id and d.state in ('uncertain','reserved')) dispatch_attention,
+ (select jsonb_build_object('id',h.id,'state',h.state,'body',h.body) from app_sdr_manual_messages h where h.unit_id=m.unit_id and h.member_id=m.id and h.state in ('reserved','uncertain') limit 1) manual_attention
  ${base} where m.unit_id=$1 and m.id=$2`,[unit,member]);
  if(!detail.rowCount)throw new SdrError("Conversa não encontrada.",404);
  // Only actual provider-confirmed outbound messages are bubbles. Notes and handoff remain separate events.
@@ -45,7 +47,10 @@ export async function getSdrThread(unit:string,member:string,before:string|null)
  select i.id::text id,'inbound' kind,i.body,i.received_at at from app_sdr_inbound_messages i where i.unit_id=$1 and i.member_id=$2
  union all select d.job_id::text id,'outbound' kind,d.body,d.completed_at at from app_sdr_dispatches d where d.unit_id=$1 and d.member_id=$2 and d.state='sent'
  union all select d.job_id::text id,'event' kind,case when d.state='handoff' then 'Encaminhamento ao atendimento comercial' when d.state='closed' then 'Atendimento encerrado pela IA' else 'Envio com confirmação pendente; verificar WhatsApp' end body,coalesce(d.completed_at,d.created_at) at from app_sdr_dispatches d where d.unit_id=$1 and d.member_id=$2 and d.state in ('handoff','closed','uncertain','reserved')
- union all select e.id::text id,'note' kind,e.body,e.created_at at from app_sdr_memory_events e where e.unit_id=$1 and e.member_id=$2 and e.actor_id is not null
+ union all select h.id::text id,'human' kind,h.body,h.completed_at at from app_sdr_manual_messages h where h.unit_id=$1 and h.member_id=$2 and h.state='sent'
+ union all select h.id::text id,'human_verified' kind,h.body,h.completed_at at from app_sdr_manual_messages h where h.unit_id=$1 and h.member_id=$2 and h.state='verified_sent'
+ union all select h.id::text id,'event' kind,case when h.state='failed' then 'Envio manual não realizado' when h.state='verified_not_sent' then 'Envio manual conferido: não enviado' else 'Envio manual aguardando confirmação' end body,coalesce(h.completed_at,h.created_at) at from app_sdr_manual_messages h where h.unit_id=$1 and h.member_id=$2 and h.state in ('reserved','uncertain','failed','verified_not_sent')
+ union all select e.id::text id,'note' kind,e.body,e.created_at at from app_sdr_memory_events e where e.unit_id=$1 and e.member_id=$2 and e.actor_id is not null and not exists(select 1 from app_sdr_manual_messages h where h.unit_id=e.unit_id and h.member_id=e.member_id and h.id=e.request_id)
  ) t where ($3::timestamptz is null or at<$3::timestamptz) order by at desc,kind,id limit 101`,[unit,member,before]);
  return {contact:detail.rows[0],messages:rows.rows.slice(0,100).reverse(),more:rows.rows.length>100};
 }
@@ -66,7 +71,7 @@ export async function getSdrMetrics(unit:string){
  const status=await queryDb(`select
  (select count(*)::int from app_sdr_campaigns where unit_id=$1 and status='planning' and autonomous) active_campaigns,
  (select count(*)::int from app_sdr_jobs where unit_id=$1 and state in ('queued','review')) pending_jobs,
- (select count(*)::int from app_sdr_dispatches where unit_id=$1 and state='uncertain') uncertain,
+ (select count(*)::int from app_sdr_dispatches where unit_id=$1 and state='uncertain')+(select count(*)::int from app_sdr_manual_messages where unit_id=$1 and state='uncertain') uncertain,
  (select count(*)::int from app_sdr_agent_versions where unit_id=$1 and status='published') agents,
  (select count(*)::int from app_sdr_knowledge where unit_id=$1 and status='published') knowledge,
  exists(select 1 from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null) webhook_configured`,[unit]);
