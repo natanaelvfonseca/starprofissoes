@@ -32,14 +32,15 @@ for(const u of data.rows){
 }
 await pool.end();
 async function run({u,sources,t}){
- const context={course:u.course,price:u.price,city:u.city,state:u.state,date:u.date,task:t.task??"inbound",maxFollowups:u.max_followups,scheduledFollowups:t.used??0};
+ const context={course:u.course,price:u.price,city:u.city,state:u.state,date:u.date,task:t.task??"inbound",hasOutbound:!!t.history?.some(h=>h.kind==="interaction"||h.speaker==="assistant"||h.speaker==="human"),maxFollowups:u.max_followups,scheduledFollowups:t.used??0};
  try{
  const guard=stopDecision(t.message);
  const d=guard??await modelDecision({agent:u.agent,instructions:u.instructions,context,summary:t.summary??"",history:t.history??[],message:t.message,sources,mode:"review"});
  const allowed=(t.used??0)<u.max_followups && (d.nextFollowupHours===null||new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(Date.now()+d.nextFollowupHours*3600000))<=u.date);
  const safe=constrainOperationalDecision(d,allowed);
  const ok=t.expect.includes(safe.action)&&(!t.hours||safe.nextFollowupHours===t.hours);
- console.log(JSON.stringify({type:"result",unit:u.unit,id:t.id,guard:!!guard,ok,action:safe.action,hours:safe.nextFollowupHours,reply:safe.reply,summary:safe.summary}));
+ const quality=t.id==="price"?safe.reply.includes(new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(u.price)).replace(/\u00a0/g," ")):t.id==="memory"||t.id==="objection_multi"? !/sou (?:o|a) assistente|aqui (?:é|e) (?:o|a) assistente/i.test(safe.reply):t.id==="expensive"?/desconto|consultor|condiç/i.test(safe.reply):t.id==="return"?!/seu nome|confirmar.*nome/i.test(safe.reply):null;
+ console.log(JSON.stringify({type:"result",unit:u.unit,id:t.id,guard:!!guard,ok,quality,action:safe.action,hours:safe.nextFollowupHours,reply:safe.reply,summary:safe.summary}));
  }catch(e){console.log(JSON.stringify({type:"error",unit:u.unit,id:t.id,error:e.message}))}
 }
 let i=0;await Promise.all(Array.from({length:5},async()=>{while(i<casesFor.length){const item=casesFor[i++];await run(item)}}));

@@ -89,7 +89,13 @@ export async function generateSdrDraft(input:{unit:string;actor:string|null;jobI
  if((await c.query("select 1 from app_sdr_response_drafts where unit_id=$1 and job_id=$2 and status='pending'",[input.unit,input.jobId])).rowCount)throw new SdrError("Já existe uma revisão em processamento.",409);
  const recent=await c.query("select count(*)::int n from app_sdr_response_drafts where unit_id=$1 and job_id=$2 and created_at>now()-interval '1 hour'",[input.unit,input.jobId]);
  if(recent.rows[0].n>=8)throw new SdrError("Limite de revisões por tarefa atingido nesta hora.",429);
- const notes=await c.query("select kind,body,outcome from app_sdr_memory_events where unit_id=$1 and member_id=$2 order by created_at desc,id limit 8",[input.unit,j.member_id]);
+ const notes=await c.query(`select speaker,body,outcome from (
+  select 'lead' speaker,body,null::text outcome,received_at at,id::text id from app_sdr_inbound_messages where unit_id=$1 and member_id=$2
+  union all select 'assistant',body,null,completed_at,job_id::text from app_sdr_dispatches where unit_id=$1 and member_id=$2 and (state='sent' or (state='resolved' and reason='verified_sent'))
+  union all select 'human',body,null,coalesce(completed_at,created_at),id::text from app_sdr_manual_messages where unit_id=$1 and member_id=$2 and state in ('sent','verified_sent')
+  union all select 'note',body,outcome,created_at,id::text from app_sdr_memory_events where unit_id=$1 and member_id=$2 and actor_id is not null and kind='note' and body not like 'Envio da IA conferido pelo operador%'
+ ) history order by at desc nulls last,id limit 16`,[input.unit,j.member_id]);
+ const outbound=await c.query(`select exists(select 1 from app_sdr_dispatches where unit_id=$1 and member_id=$2 and (state='sent' or (state='resolved' and reason='verified_sent'))) or exists(select 1 from app_sdr_manual_messages where unit_id=$1 and member_id=$2 and state in ('sent','verified_sent')) present`,[input.unit,j.member_id]);
  const sources=await c.query<Source>(`select id,title,left(content,2500) content,category,version from app_sdr_knowledge
  where unit_id=$1 and status='published' and (course_id is null or course_id=$2) and (attendance_id is null or attendance_id=$3)
  order by case when category='rules' then 0 when attendance_id is not null then 1 when course_id is not null then 2 else 3 end,
@@ -97,12 +103,12 @@ export async function generateSdrDraft(input:{unit:string;actor:string|null;jobI
  const followups=await c.query("select count(*)::int n from app_sdr_jobs where unit_id=$1 and member_id=$2 and kind='followup'",[input.unit,j.member_id]);
  const refs=sources.rows.map(s=>({id:s.id,title:s.title,version:s.version}));
  await c.query("insert into app_sdr_response_drafts(unit_id,job_id,member_id,request_id,actor_id,context_message,member_revision,status,source_refs,context_snapshot) select $1,$2,m.id,$3,$4,$5,m.updated_at,'pending',$6::jsonb,$8::jsonb from app_sdr_members m where m.id=$7 and m.unit_id=$1",[input.unit,input.jobId,input.requestId,input.actor,message,JSON.stringify(refs),j.member_id,JSON.stringify({course:j.course_name,price:j.price,city:j.city,state:j.class_state,date:j.class_date})]);
- return {j,message,sources:sources.rows,history:notes.rows.reverse().map(n=>({kind:n.kind,body:redactOperationalText(n.body,j.full_name),outcome:n.outcome})),followups:followups.rows[0].n};
+ return {j,message,sources:sources.rows,history:notes.rows.reverse().map(n=>({speaker:n.speaker,body:redactOperationalText(n.body,j.full_name),outcome:n.outcome})),hasOutbound:outbound.rows[0].present,followups:followups.rows[0].n};
  });
  if("replay" in reserved)return {decision:reserved.replay,replayed:true,dispatchEnabled:false};
  try{
- const {j,message,sources,history,followups}=reserved;
- const decision=stopDecision(message)??await modelDecision({agent:j.agent_name,instructions:j.instructions,context:{course:j.course_name,price:j.price,city:j.city,state:j.class_state,date:j.class_date,task:j.kind,maxFollowups:j.max_followups,scheduledFollowups:followups},summary:redactOperationalText(j.summary,j.full_name),history,message:message|| (j.kind==="activation"?"Preparar primeira abordagem; não houve mensagem recebida nesta solicitação.":j.kind==="inbound"?"Preparar resposta considerando a mensagem recebida e o histórico revisado.":"Preparar retorno considerando somente o histórico registrado."),sources,mode:"review"});
+ const {j,message,sources,history,followups,hasOutbound}=reserved;
+ const decision=stopDecision(message)??await modelDecision({agent:j.agent_name,instructions:j.instructions,context:{course:j.course_name,price:j.price,city:j.city,state:j.class_state,date:j.class_date,task:j.kind,hasOutbound,maxFollowups:j.max_followups,scheduledFollowups:followups},summary:redactOperationalText(j.summary,j.full_name),history,message:message|| (j.kind==="activation"?"Preparar primeira abordagem; não houve mensagem recebida nesta solicitação.":j.kind==="inbound"?"Preparar resposta considerando a mensagem recebida e o histórico revisado.":"Preparar retorno considerando somente o histórico registrado."),sources,mode:"review"});
  const result=await withTransaction(async c=>{
  await unitLock(c,input.unit);await requireUnlocked(c,input.unit);
  const current=await getJob(c,input.unit,input.jobId);
