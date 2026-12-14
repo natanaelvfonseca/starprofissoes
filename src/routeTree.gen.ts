@@ -26,6 +26,7 @@ import { Route as PerfilRouteImport } from './routes/perfil'
 import { Route as SdrRouteImport } from './routes/sdr'
 import { Route as SdrAtendimentoRouteImport } from './routes/sdr-atendimento'
 import { Route as SdrCampanhasRouteImport } from './routes/sdr-campanhas'
+import { Route as SdrConexoesRouteImport } from './routes/sdr-conexoes'
 import { Route as SdrConhecimentoRouteImport } from './routes/sdr-conhecimento'
 import { Route as SdrIaRouteImport } from './routes/sdr-ia'
 import { Route as SdrImportarRouteImport } from './routes/sdr-importar'
@@ -88,6 +89,8 @@ import { Route as ApiSdrAttendanceRouteImport } from './routes/api/sdr/attendanc
 import { Route as ApiSdrKnowledgeRouteImport } from './routes/api/sdr/knowledge'
 import { Route as ApiSdrListsRouteImport } from './routes/api/sdr/lists'
 import { Route as ApiSdrOperationsRouteImport } from './routes/api/sdr/operations'
+import { Route as ApiSdrWhatsappConnectionRouteImport } from './routes/api/sdr/whatsapp-connection'
+import { Route as ApiSdrWhatsappQrRouteImport } from './routes/api/sdr/whatsapp-qr'
 import { Route as ApiStarCollectionActionsRouteImport } from './routes/api/star/collection-actions'
 import { Route as ApiStarCollectionsRouteImport } from './routes/api/star/collections'
 import { Route as ApiStarFinancialEmployeeRouteImport } from './routes/api/star/financial-employee'
@@ -201,6 +204,11 @@ const SdrAtendimentoRoute = SdrAtendimentoRouteImport.update({
 const SdrCampanhasRoute = SdrCampanhasRouteImport.update({
   id: '/sdr-campanhas',
   path: '/sdr-campanhas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SdrConexoesRoute = SdrConexoesRouteImport.update({
+  id: '/sdr-conexoes',
+  path: '/sdr-conexoes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SdrConhecimentoRoute = SdrConhecimentoRouteImport.update({
@@ -518,6 +526,17 @@ const ApiSdrOperationsRoute = ApiSdrOperationsRouteImport.update({
   path: '/api/sdr/operations',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSdrWhatsappConnectionRoute =
+  ApiSdrWhatsappConnectionRouteImport.update({
+    id: '/api/sdr/whatsapp-connection',
+    path: '/api/sdr/whatsapp-connection',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiSdrWhatsappQrRoute = ApiSdrWhatsappQrRouteImport.update({
+  id: '/api/sdr/whatsapp-qr',
+  path: '/api/sdr/whatsapp-qr',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiStarCollectionActionsRoute =
   ApiStarCollectionActionsRouteImport.update({
     id: '/api/star/collection-actions',
@@ -694,6 +713,7 @@ export interface FileRoutesByFullPath {
   '/sdr': typeof SdrRoute
   '/sdr-atendimento': typeof SdrAtendimentoRoute
   '/sdr-campanhas': typeof SdrCampanhasRoute
+  '/sdr-conexoes': typeof SdrConexoesRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
   '/sdr-ia': typeof SdrIaRoute
   '/sdr-importar': typeof SdrImportarRoute
@@ -756,6 +776,8 @@ export interface FileRoutesByFullPath {
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
   '/api/sdr/operations': typeof ApiSdrOperationsRoute
+  '/api/sdr/whatsapp-connection': typeof ApiSdrWhatsappConnectionRoute
+  '/api/sdr/whatsapp-qr': typeof ApiSdrWhatsappQrRoute
   '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
   '/api/star/collections': typeof ApiStarCollectionsRoute
   '/api/star/financial-employee': typeof ApiStarFinancialEmployeeRoute
@@ -804,6 +826,7 @@ export interface FileRoutesByTo {
   '/sdr': typeof SdrRoute
   '/sdr-atendimento': typeof SdrAtendimentoRoute
   '/sdr-campanhas': typeof SdrCampanhasRoute
+  '/sdr-conexoes': typeof SdrConexoesRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
   '/sdr-ia': typeof SdrIaRoute
   '/sdr-importar': typeof SdrImportarRoute
@@ -866,6 +889,8 @@ export interface FileRoutesByTo {
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
   '/api/sdr/operations': typeof ApiSdrOperationsRoute
+  '/api/sdr/whatsapp-connection': typeof ApiSdrWhatsappConnectionRoute
+  '/api/sdr/whatsapp-qr': typeof ApiSdrWhatsappQrRoute
   '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
   '/api/star/collections': typeof ApiStarCollectionsRoute
   '/api/star/financial-employee': typeof ApiStarFinancialEmployeeRoute
@@ -915,6 +940,7 @@ export interface FileRoutesById {
   '/sdr': typeof SdrRoute
   '/sdr-atendimento': typeof SdrAtendimentoRoute
   '/sdr-campanhas': typeof SdrCampanhasRoute
+  '/sdr-conexoes': typeof SdrConexoesRoute
   '/sdr-conhecimento': typeof SdrConhecimentoRoute
   '/sdr-ia': typeof SdrIaRoute
   '/sdr-importar': typeof SdrImportarRoute
@@ -977,6 +1003,8 @@ export interface FileRoutesById {
   '/api/sdr/knowledge': typeof ApiSdrKnowledgeRoute
   '/api/sdr/lists': typeof ApiSdrListsRoute
   '/api/sdr/operations': typeof ApiSdrOperationsRoute
+  '/api/sdr/whatsapp-connection': typeof ApiSdrWhatsappConnectionRoute
+  '/api/sdr/whatsapp-qr': typeof ApiSdrWhatsappQrRoute
   '/api/star/collection-actions': typeof ApiStarCollectionActionsRoute
   '/api/star/collections': typeof ApiStarCollectionsRoute
   '/api/star/financial-employee': typeof ApiStarFinancialEmployeeRoute
@@ -1027,6 +1055,7 @@ export interface FileRouteTypes {
     | '/sdr'
     | '/sdr-atendimento'
     | '/sdr-campanhas'
+    | '/sdr-conexoes'
     | '/sdr-conhecimento'
     | '/sdr-ia'
     | '/sdr-importar'
@@ -1089,6 +1118,8 @@ export interface FileRouteTypes {
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
     | '/api/sdr/operations'
+    | '/api/sdr/whatsapp-connection'
+    | '/api/sdr/whatsapp-qr'
     | '/api/star/collection-actions'
     | '/api/star/collections'
     | '/api/star/financial-employee'
@@ -1137,6 +1168,7 @@ export interface FileRouteTypes {
     | '/sdr'
     | '/sdr-atendimento'
     | '/sdr-campanhas'
+    | '/sdr-conexoes'
     | '/sdr-conhecimento'
     | '/sdr-ia'
     | '/sdr-importar'
@@ -1199,6 +1231,8 @@ export interface FileRouteTypes {
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
     | '/api/sdr/operations'
+    | '/api/sdr/whatsapp-connection'
+    | '/api/sdr/whatsapp-qr'
     | '/api/star/collection-actions'
     | '/api/star/collections'
     | '/api/star/financial-employee'
@@ -1247,6 +1281,7 @@ export interface FileRouteTypes {
     | '/sdr'
     | '/sdr-atendimento'
     | '/sdr-campanhas'
+    | '/sdr-conexoes'
     | '/sdr-conhecimento'
     | '/sdr-ia'
     | '/sdr-importar'
@@ -1309,6 +1344,8 @@ export interface FileRouteTypes {
     | '/api/sdr/knowledge'
     | '/api/sdr/lists'
     | '/api/sdr/operations'
+    | '/api/sdr/whatsapp-connection'
+    | '/api/sdr/whatsapp-qr'
     | '/api/star/collection-actions'
     | '/api/star/collections'
     | '/api/star/financial-employee'
@@ -1358,6 +1395,7 @@ export interface RootRouteChildren {
   SdrRoute: typeof SdrRoute
   SdrAtendimentoRoute: typeof SdrAtendimentoRoute
   SdrCampanhasRoute: typeof SdrCampanhasRoute
+  SdrConexoesRoute: typeof SdrConexoesRoute
   SdrConhecimentoRoute: typeof SdrConhecimentoRoute
   SdrIaRoute: typeof SdrIaRoute
   SdrImportarRoute: typeof SdrImportarRoute
@@ -1414,6 +1452,8 @@ export interface RootRouteChildren {
   ApiSdrKnowledgeRoute: typeof ApiSdrKnowledgeRoute
   ApiSdrListsRoute: typeof ApiSdrListsRoute
   ApiSdrOperationsRoute: typeof ApiSdrOperationsRoute
+  ApiSdrWhatsappConnectionRoute: typeof ApiSdrWhatsappConnectionRoute
+  ApiSdrWhatsappQrRoute: typeof ApiSdrWhatsappQrRoute
   ApiStarCollectionActionsRoute: typeof ApiStarCollectionActionsRoute
   ApiStarCollectionsRoute: typeof ApiStarCollectionsRoute
   ApiStarFinancialEmployeeRoute: typeof ApiStarFinancialEmployeeRoute
@@ -1553,6 +1593,13 @@ declare module '@tanstack/react-router' {
       path: '/sdr-campanhas'
       fullPath: '/sdr-campanhas'
       preLoaderRoute: typeof SdrCampanhasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sdr-conexoes': {
+      id: '/sdr-conexoes'
+      path: '/sdr-conexoes'
+      fullPath: '/sdr-conexoes'
+      preLoaderRoute: typeof SdrConexoesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sdr-conhecimento': {
@@ -1989,6 +2036,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSdrOperationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/sdr/whatsapp-connection': {
+      id: '/api/sdr/whatsapp-connection'
+      path: '/api/sdr/whatsapp-connection'
+      fullPath: '/api/sdr/whatsapp-connection'
+      preLoaderRoute: typeof ApiSdrWhatsappConnectionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sdr/whatsapp-qr': {
+      id: '/api/sdr/whatsapp-qr'
+      path: '/api/sdr/whatsapp-qr'
+      fullPath: '/api/sdr/whatsapp-qr'
+      preLoaderRoute: typeof ApiSdrWhatsappQrRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/star/collection-actions': {
       id: '/api/star/collection-actions'
       path: '/api/star/collection-actions'
@@ -2361,6 +2422,7 @@ const rootRouteChildren: RootRouteChildren = {
   SdrRoute: SdrRoute,
   SdrAtendimentoRoute: SdrAtendimentoRoute,
   SdrCampanhasRoute: SdrCampanhasRoute,
+  SdrConexoesRoute: SdrConexoesRoute,
   SdrConhecimentoRoute: SdrConhecimentoRoute,
   SdrIaRoute: SdrIaRoute,
   SdrImportarRoute: SdrImportarRoute,
@@ -2417,6 +2479,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSdrKnowledgeRoute: ApiSdrKnowledgeRoute,
   ApiSdrListsRoute: ApiSdrListsRoute,
   ApiSdrOperationsRoute: ApiSdrOperationsRoute,
+  ApiSdrWhatsappConnectionRoute: ApiSdrWhatsappConnectionRoute,
+  ApiSdrWhatsappQrRoute: ApiSdrWhatsappQrRoute,
   ApiStarCollectionActionsRoute: ApiStarCollectionActionsRoute,
   ApiStarCollectionsRoute: ApiStarCollectionsRoute,
   ApiStarFinancialEmployeeRoute: ApiStarFinancialEmployeeRoute,

@@ -46,3 +46,9 @@
 - Reserva persistente, idempotência, revalidação de elegibilidade/bloqueios/limites antes e após a geração e detecção de alteração na memória durante o processamento.
 - Proposta de resposta, intenção e próximo passo ficam separados de interação efetivamente ocorrida. Não envia, não agenda automaticamente, não altera o CRM. Sem chave configurada, falha explicitamente nas conversas livres; regras determinísticas independem do modelo.
 - Próxima integração: canal oficial de atendimento, webhooks e processamento autônomo controlado.
+
+### Conexão exclusiva WhatsApp SDR
+- Menu Conexões por unidade e permissões DEV, CEO, DIRETOR, MARKETING e GERENTE.
+- Instância Evolution exclusiva, nome interno vinculado ao UUID da unidade, armazenamento próprio, sem alterar o CRM/Financeiro.
+- QR Code autenticado, status, número quando informado e desconexão; sem credenciais expostas.
+- Respeita bloqueio global/unidade nas ações externas, serializa operações e não cria webhook nem envia mensagens. Pareamento real exige número dedicado e leitura do QR por operador autorizado.
