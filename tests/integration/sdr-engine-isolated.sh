@@ -91,5 +91,33 @@ echo UNCERTAIN; cron
 echo NO_REPLAY; cron
 test "$("$psql" -At -c "select count(*) from app_sdr_dispatches where state='uncertain'")" = 1
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 2
+# Authenticated read-only UI routes using a session in the isolated database.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+insert into app_sessions(user_id,token_hash,active_unit_id,expires_at)
+ values('22222222-2222-4222-8222-222222222222',translate(rtrim(encode(digest('sdr-local-test-session','sha256'),'base64'),'='),'+/','-_'),'11111111-1111-4111-8111-111111111111',now()+interval '1 hour');
+SQL
+base="http://127.0.0.1:$appport/api/sdr/attendance?unitId=11111111-1111-4111-8111-111111111111"
+cookie='star_session=sdr-local-test-session'
+curl -fsS -b "$cookie" "$base&view=inbox" >"$work/inbox.json"
+curl -fsS -b "$cookie" "$base&view=inbox&stage=transferred" >"$work/kanban.json"
+curl -fsS -b "$cookie" "$base&view=thread&member=99999999-9999-4999-8999-999999999991" >"$work/thread.json"
+curl -fsS -b "$cookie" "$base&view=metrics" >"$work/metrics.json"
+python3 - "$work" <<'PYTEST'
+import json,sys,pathlib
+p=pathlib.Path(sys.argv[1])
+get=lambda name:json.loads((p/(name+".json")).read_text())
+assert get("inbox")["total"]==2
+assert get("kanban")["total"]==1
+t=get("thread")
+assert t["contact"]["state"]=="transferred"
+assert sum(x["kind"]=="inbound" for x in t["messages"])==1
+assert sum(x["kind"]=="outbound" for x in t["messages"])==1
+assert sum(x["kind"]=="event" for x in t["messages"])==1
+m=get("metrics")
+assert [m[k] for k in ("imported","contacted","replied","qualified","transferred","enrolled","uncertain")]==[2,1,1,1,1,0,1],m
+print("INBOX_KANBAN_METRICS_OK")
+PYTEST
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base&view=metrics")" = 401
+test "$(curl -s -b "$cookie" -o /dev/null -w '%{http_code}' "$base&view=thread&member=99999999-9999-4999-8999-999999999999")" = 404
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"

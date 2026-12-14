@@ -71,3 +71,10 @@
 - Pausa e retomada individual disponíveis na carteira. A rotina cron existente executa uma tarefa por rodada (até uma a cada dois minutos). Horário padrão 08h–19h de segunda a sábado em Brasília.
 
 - Homologação isolada: 272 testes automatizados aprovados, um ignorado; teste de integração PostgreSQL local com provedores simulados em tests/integration/sdr-engine-isolated.sh (envio, fila, duplicidade, pausa, bloqueio, CRM e resultado incerto).
+
+### Central de atendimento e indicadores
+- Conversas por membro da campanha, com busca, filtro, histórico paginado (mensagens recebidas, envios confirmados, notas humanas, transferências e envios incertos diferenciados), memória, turma, preço atual e próxima tarefa.
+- Ações de assumir/pausar, retomar e anotar aproveitam o controle operacional existente. O envio humano pelo próprio chat ainda não está disponível; a aba de revisão assistida permanece acessível.
+- Kanban refletindo o estado real dos contatos vinculados a campanhas; sem movimentação manual que ignore elegibilidade.
+- Indicadores acumulados por telefone único e por unidade: importação, envio confirmado, resposta, qualificação, transferência registrada e matrícula vinculada ao CRM. As etapas não são necessariamente subconjuntos umas das outras.
+- APIs autenticadas de leitura mantêm os limites de unidade e a revisão assistida original. Integração isolada verifica conversa, Kanban, métricas, 401 sem sessão e 404 para membro inexistente.

@@ -5,6 +5,7 @@ import {isSameOriginMutation} from "@/lib/request-security";
 import {canAccessSdr} from "@/lib/sdr";
 import {sdrDraftInput} from "@/lib/sdr-attendance";
 import {SdrError} from "@/lib/server/sdr";
+import {getSdrInbox,getSdrThread,getSdrMetrics} from "@/lib/server/sdr-inbox";
 import {getSdrAttendance,generateSdrDraft} from "@/lib/server/sdr-attendance";
 const headers={"Cache-Control":"no-store"};
 const fail=(error:string,status:number)=>Response.json({error},{status,headers});
@@ -16,7 +17,17 @@ export const Route=createFileRoute("/api/sdr/attendance")({server:{handlers:{
  const u=getUnitFromRequest(s,request);if(!u)return fail("Unidade indisponível.",403);
  const page=Number(new URL(request.url).searchParams.get("page")??1);
  if(!Number.isSafeInteger(page)||page<1||page>1000)return fail("Página inválida.",400);
- try{return Response.json(await getSdrAttendance(u.id,page),{headers})}catch(e){return handle(e)}
+ try{
+ const params=new URL(request.url).searchParams,mode=params.get("view");
+ if(mode==="metrics")return Response.json(await getSdrMetrics(u.id),{headers});
+ if(mode==="inbox")return Response.json(await getSdrInbox(u.id,page,params.get("stage")??"",params.get("search")??""),{headers});
+ if(mode==="thread"){
+  const id=params.get("member")??"",before=params.get("before");
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)||before!==null&&(!Number.isFinite(Date.parse(before))||before.length>40))return fail("Conversa inválida.",400);
+  return Response.json(await getSdrThread(u.id,id,before),{headers});
+ }
+ return Response.json(await getSdrAttendance(u.id,page),{headers})
+ }catch(e){return handle(e)}
  },
  POST:async({request})=>{
  const s=await getSessionFromRequest(request);if(!s)return fail("Não autenticado.",401);

@@ -1,0 +1,74 @@
+import {queryDb} from "@/lib/server/db";
+import {ensureSdrAttendance} from "@/lib/server/sdr-attendance";
+import {SdrError} from "@/lib/server/sdr";
+import {SDR_STATES} from "@/lib/sdr";
+
+const base=`from app_sdr_members m
+ join app_sdr_list_contacts x on x.id=m.contact_id and x.unit_id=m.unit_id
+ join app_sdr_campaigns p on p.id=m.campaign_id and p.unit_id=m.unit_id
+ join app_sdr_lists l on l.id=p.list_id and l.unit_id=p.unit_id
+ join app_course_attendances a on a.id=l.attendance_id and a.unit_id=l.unit_id
+ join app_courses co on co.id=l.course_id and co.unit_id=l.unit_id
+ left join app_sdr_suppressions s on s.unit_id=m.unit_id and s.phone=m.phone`;
+
+export async function getSdrInbox(unit:string,page:number,stage:string,search:string){
+ await ensureSdrAttendance();
+ if(stage&&!SDR_STATES.includes(stage as (typeof SDR_STATES)[number]))throw new SdrError("Etapa inválida.");
+ const args=[unit,stage||null,search.trim().slice(0,100)];
+ const filter=`where m.unit_id=$1 and ($2::text is null or x.state=$2)
+ and ($3='' or strpos(lower(x.full_name),lower($3))>0 or strpos(m.phone,$3)>0 or strpos(lower(co.name),lower($3))>0)`;
+ const [items,total,counts,settings]=await Promise.all([
+ queryDb(`select m.id,m.contact_id,m.campaign_id,m.phone,m.state member_state,x.state,x.full_name,x.reason,
+ m.human_paused,p.autonomous,p.status campaign_status,l.name campaign_name,co.name course_name,a.class_date::text,
+ m.updated_at,s.phone is not null suppressed,
+ (select i.body from app_sdr_inbound_messages i where i.unit_id=m.unit_id and i.member_id=m.id order by i.received_at desc,i.id desc limit 1) last_inbound,
+ (select d.body from app_sdr_dispatches d where d.unit_id=m.unit_id and d.member_id=m.id and d.state='sent' order by d.completed_at desc,d.job_id limit 1) last_outbound
+ ${base} ${filter} order by m.updated_at desc,m.id limit 30 offset $4`,[...args,(page-1)*30]),
+ queryDb(`select count(*)::int total ${base} ${filter}`,args),
+ queryDb(`select x.state,count(*)::int count ${base} where m.unit_id=$1 group by x.state`,[unit]),
+ queryDb("select key,value from app_system_settings where key in ('system_locked',$1)",["system_locked_unit:"+unit])
+ ]);
+ return {items:items.rows,total:total.rows[0].total,counts:counts.rows,systemLocked:settings.rows.find(x=>x.key==="system_locked")?.value!=="false"||settings.rows.some(x=>x.key!=="system_locked"&&x.value!=="false")};
+}
+
+export async function getSdrThread(unit:string,member:string,before:string|null){
+ await ensureSdrAttendance();
+ const detail=await queryDb(`select m.id,m.contact_id,m.campaign_id,m.phone,m.state member_state,x.state,x.full_name,x.reason,x.crm_lead_id,
+ m.human_paused,p.autonomous,p.status campaign_status,l.name campaign_name,co.name course_name,co.value::text price,a.class_date::text,a.city,a.state region,
+ m.summary,m.updated_at,s.phone is not null suppressed,
+ (select min(j.due_at) from app_sdr_jobs j where j.unit_id=m.unit_id and j.member_id=m.id and j.state in ('queued','review')) next_task,
+ exists(select 1 from app_sdr_dispatches d where d.unit_id=m.unit_id and d.member_id=m.id and d.state in ('uncertain','reserved')) dispatch_attention
+ ${base} where m.unit_id=$1 and m.id=$2`,[unit,member]);
+ if(!detail.rowCount)throw new SdrError("Conversa não encontrada.",404);
+ // Only actual provider-confirmed outbound messages are bubbles. Notes and handoff remain separate events.
+ const rows=await queryDb(`select * from (
+ select i.id::text id,'inbound' kind,i.body,i.received_at at from app_sdr_inbound_messages i where i.unit_id=$1 and i.member_id=$2
+ union all select d.job_id::text id,'outbound' kind,d.body,d.completed_at at from app_sdr_dispatches d where d.unit_id=$1 and d.member_id=$2 and d.state='sent'
+ union all select d.job_id::text id,'event' kind,case when d.state='handoff' then 'Encaminhamento ao atendimento comercial' when d.state='closed' then 'Atendimento encerrado pela IA' else 'Envio com confirmação pendente; verificar WhatsApp' end body,coalesce(d.completed_at,d.created_at) at from app_sdr_dispatches d where d.unit_id=$1 and d.member_id=$2 and d.state in ('handoff','closed','uncertain','reserved')
+ union all select e.id::text id,'note' kind,e.body,e.created_at at from app_sdr_memory_events e where e.unit_id=$1 and e.member_id=$2 and e.actor_id is not null
+ ) t where ($3::timestamptz is null or at<$3::timestamptz) order by at desc,kind,id limit 101`,[unit,member,before]);
+ return {contact:detail.rows[0],messages:rows.rows.slice(0,100).reverse(),more:rows.rows.length>100};
+}
+
+export async function getSdrMetrics(unit:string){
+ await ensureSdrAttendance();
+ const r=await queryDb(`with contacts as (
+ select x.*,exists(select 1 from app_sdr_members m join app_sdr_dispatches d on d.unit_id=m.unit_id and d.member_id=m.id where m.unit_id=x.unit_id and m.contact_id=x.id and d.state='sent') sent,
+ exists(select 1 from app_sdr_members m join app_sdr_inbound_messages i on i.unit_id=m.unit_id and i.member_id=m.id where m.unit_id=x.unit_id and m.contact_id=x.id) replied,
+ exists(select 1 from app_sdr_members m join app_sdr_dispatches d on d.unit_id=m.unit_id and d.member_id=m.id where m.unit_id=x.unit_id and m.contact_id=x.id and d.state='handoff') qualified,
+ exists(select 1 from app_sdr_members m join app_sdr_dispatches d on d.unit_id=m.unit_id and d.member_id=m.id where m.unit_id=x.unit_id and m.contact_id=x.id and d.state='handoff' and d.reason like 'crm:%') transferred
+ from app_sdr_list_contacts x where x.unit_id=$1
+ ) select count(distinct contacts.phone)::int imported,count(distinct contacts.phone) filter(where sent)::int contacted,
+ count(distinct contacts.phone) filter(where replied)::int replied,count(distinct contacts.phone) filter(where qualified or state in ('qualified','transferred'))::int qualified,
+ count(distinct contacts.phone) filter(where transferred or state='transferred')::int transferred,
+ count(distinct contacts.phone) filter(where (transferred or contacts.state='transferred') and lead.stage='Matriculado')::int enrolled
+ from contacts left join app_leads lead on lead.id=contacts.crm_lead_id and lead.unit_id=contacts.unit_id`,[unit]);
+ const status=await queryDb(`select
+ (select count(*)::int from app_sdr_campaigns where unit_id=$1 and status='planning' and autonomous) active_campaigns,
+ (select count(*)::int from app_sdr_jobs where unit_id=$1 and state in ('queued','review')) pending_jobs,
+ (select count(*)::int from app_sdr_dispatches where unit_id=$1 and state='uncertain') uncertain,
+ (select count(*)::int from app_sdr_agent_versions where unit_id=$1 and status='published') agents,
+ (select count(*)::int from app_sdr_knowledge where unit_id=$1 and status='published') knowledge,
+ exists(select 1 from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null) webhook_configured`,[unit]);
+ return {...r.rows[0],...status.rows[0]};
+}

@@ -15,7 +15,7 @@ const statuses:Record<string,string>={none:"Sem proposta",pending:"Em processame
 const interests={unknown:"Não identificado",low:"Baixo",medium:"Médio",high:"Alto"};
 const date=(v:string)=>new Date(v).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"});
 async function api<T>(url:string,init?:RequestInit):Promise<T>{const r=await fetch(url,{credentials:"same-origin",cache:"no-store",...init});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Falha na operação.");return d}
-export function SdrAttendance({unitId}:{unitId:string}){
+export function SdrAssistedReview({unitId}:{unitId:string}){
  const [data,setData]=React.useState<Data|null>(null),[page,setPage]=React.useState(1),[selected,setSelected]=React.useState(""),[revision,setRevision]=React.useState(0),[busy,setBusy]=React.useState(false),[error,setError]=React.useState("");
  const url="/api/sdr/attendance?unitId="+encodeURIComponent(unitId)+"&page="+page;
  React.useEffect(()=>{const c=new AbortController();api<Data>(url,{signal:c.signal}).then(d=>{if(!c.signal.aborted){setData(d);setSelected(id=>d.items.some(x=>x.id===id)?id:d.items[0]?.id??"")}}).catch(e=>{if(!c.signal.aborted)setError(e.message)});return()=>c.abort()},[url,revision]);
