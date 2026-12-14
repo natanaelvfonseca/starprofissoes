@@ -1,3 +1,4 @@
+import {prepareSdrMedia} from "@/lib/server/sdr-media";
 import {randomUUID} from "node:crypto";
 import type {PoolClient} from "pg";
 import {ensureRuntimeSchema,queryDb,withTransaction} from "@/lib/server/db";
@@ -29,6 +30,7 @@ async function eligible(c:PoolClient,unit:string,jobId:string,requestId:string){
  await unitLock(c,unit);await requireUnlocked(c,unit);
  const j=await getJob(c,unit,jobId);
  if(!j.autonomous||j.human_paused)throw Error("paused");
+ if((await c.query("select 1 from app_sdr_inbound_messages where unit_id=$1 and member_id=$2 and media_status in ('pending','failed') limit 1",[unit,j.member_id])).rowCount)throw Error("media_pending");
  if((await c.query("select 1 from app_sdr_manual_messages where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,j.member_id])).rowCount)throw Error("manual_pending");
  const r=await c.query("select d.decision,d.source_refs,d.context_snapshot from app_sdr_response_drafts d join app_sdr_members m on m.id=d.member_id and m.unit_id=d.unit_id where d.unit_id=$1 and d.job_id=$2 and d.request_id=$3 and d.status='complete' and d.member_revision=m.updated_at",[unit,jobId,requestId]);
  if(!r.rowCount)throw Error("stale");
@@ -138,6 +140,7 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
  const unit=item.unit_id,jobId=item.id,requestId=randomUUID(),token=randomUUID();
  let reserved=false,attempted=false;
  try{
+  if(await prepareSdrMedia(unit,jobId,lease)==="wait")return {processed:1,sent:0,handoff:0,failed:0,limited:0};
   await generateSdrDraft({unit,actor:null,jobId,requestId,message:item.message});
   const result=await withTransaction(async c=>{
    const {j,decision}=await eligible(c,unit,jobId,requestId);

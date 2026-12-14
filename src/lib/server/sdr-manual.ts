@@ -37,6 +37,7 @@ async function recordSent(c:PoolClient,unit:string,m:any,row:any,actor:string,ve
  const next=inbound.rowCount||["conversation","followup"].includes(m.state)?"conversation":"contacted";
  await c.query("insert into app_sdr_memory_events(unit_id,member_id,request_id,kind,body,outcome,actor_id) values($1,$2,$3,'interaction',$4,$5,$6) on conflict(member_id,request_id) do nothing",[unit,m.id,row.id,"Humano: "+row.body,terminal?m.state:next,actor]);
  if(!terminal){
+  await c.query("update app_sdr_inbound_messages set media_status='reviewed' where unit_id=$1 and member_id=$2 and media_status in ('pending','failed') and created_at<=$3",[unit,m.id,row.created_at]);
   // A response received after the uncertain attempt must remain queued on reconciliation.
   await c.query("update app_sdr_jobs set state='cancelled',reason='human_message',completed_at=now() where unit_id=$1 and member_id=$2 and state in ('queued','review') and ($3::boolean=false or created_at<=$4)",[unit,m.id,verified,row.created_at]);
   await c.query("update app_sdr_members set state=$3,human_paused=true,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id,next]);

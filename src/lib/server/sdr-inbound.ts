@@ -7,7 +7,7 @@ let schema:Promise<void>|null=null;
 export function ensureSdrInbound(){
  return schema??=(async()=>{
   await ensureSdrOperations();await ensureSdrChannelSchema();
-  await ensureRuntimeSchema("sdr-inbound-v1",`
+  await ensureRuntimeSchema("sdr-inbound-v2",`
    create table if not exists app_sdr_inbound_messages(
     id uuid primary key default gen_random_uuid(),unit_id uuid not null,
     member_id uuid not null,session_name text not null,provider_id text not null,
@@ -16,6 +16,13 @@ export function ensureSdrInbound(){
     unique(session_name,phone,provider_id),
     foreign key(unit_id,member_id) references app_sdr_members(unit_id,id)
    );
+   alter table app_sdr_inbound_messages add column if not exists media_type text;
+   alter table app_sdr_inbound_messages add column if not exists media_mime text;
+   alter table app_sdr_inbound_messages add column if not exists media_bytes bigint;
+   alter table app_sdr_inbound_messages add column if not exists media_jid text;
+   alter table app_sdr_inbound_messages add column if not exists media_status text check(media_status in ('pending','ready','failed','reviewed'));
+   alter table app_sdr_inbound_messages add column if not exists media_reason text;
+   create index if not exists app_sdr_media_pending on app_sdr_inbound_messages(unit_id,member_id,received_at) where media_status='pending';
    create index if not exists app_sdr_inbound_member on app_sdr_inbound_messages(unit_id,member_id,received_at desc,id);
    alter table app_sdr_jobs drop constraint if exists app_sdr_jobs_kind_check;
    alter table app_sdr_jobs add constraint app_sdr_jobs_kind_check check(kind in ('activation','followup','inbound'));
@@ -42,7 +49,7 @@ export async function receiveSdrInbound(payload:unknown,token:string){
    if(msg.optOut)await c.query("insert into app_sdr_suppressions(unit_id,phone,reason) values($1,$2,'whatsapp_opt_out') on conflict do nothing",[unit,msg.phone]);
    return 204;
   }
-  const r=await c.query("insert into app_sdr_inbound_messages(unit_id,member_id,session_name,provider_id,phone,body,received_at) values($1,$2,$3,$4,$5,$6,$7) on conflict(session_name,phone,provider_id) do nothing returning id",[unit,m.id,msg.instance,msg.id,msg.phone,msg.text,msg.timestamp]);
+  const r=await c.query("insert into app_sdr_inbound_messages(unit_id,member_id,session_name,provider_id,phone,body,received_at,media_type,media_mime,media_bytes,media_jid,media_status) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict(session_name,phone,provider_id) do nothing returning id",[unit,m.id,msg.instance,msg.id,msg.phone,msg.text,msg.timestamp,msg.mediaType,msg.mime,msg.bytes,msg.mediaType?msg.remoteJid:null,msg.mediaType&&!msg.optOut?"pending":null]);
   if(!r.rowCount)return 204;
   await c.query("insert into app_sdr_memory_events(unit_id,member_id,request_id,kind,body) values($1,$2,$3,'note',$4)",[unit,m.id,r.rows[0].id,"WhatsApp recebido: "+msg.text]);
   await c.query("update app_sdr_members set updated_at=now() where unit_id=$1 and id=$2",[unit,m.id]);

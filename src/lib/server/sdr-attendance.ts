@@ -77,6 +77,7 @@ export async function generateSdrDraft(input:{unit:string;actor:string|null;jobI
  await unitLock(c,input.unit);await requireUnlocked(c,input.unit);
  const j=await getJob(c,input.unit,input.jobId);
  if(input.actor===null&&(!j.autonomous||j.human_paused))throw new SdrError("IA pausada.",409);
+ if(input.actor===null&&(await c.query("select 1 from app_sdr_inbound_messages where unit_id=$1 and member_id=$2 and media_status in ('pending','failed') limit 1",[input.unit,j.member_id])).rowCount)throw new SdrError("Arquivo aguardando interpretação ou revisão humana.",409);
  const inbound=input.actor===null&&j.kind==="inbound"?await c.query("select body from app_sdr_inbound_messages where unit_id=$1 and member_id=$2 order by received_at desc,id desc limit 1",[input.unit,j.member_id]):null;
  const message=redactOperationalText(inbound?.rows[0]?.body??input.message,j.full_name);
  const prior=await c.query("select d.id,d.job_id,d.context_message,d.status,d.decision,(d.member_revision=m.updated_at) current_revision from app_sdr_response_drafts d join app_sdr_members m on m.id=d.member_id and m.unit_id=d.unit_id where d.unit_id=$1 and d.request_id=$2",[input.unit,input.requestId]);

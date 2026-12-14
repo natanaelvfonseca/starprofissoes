@@ -31,6 +31,15 @@ Intl.DateTimeFormat.prototype=formatter.prototype;
 Intl.DateTimeFormat.supportedLocalesOf=formatter.supportedLocalesOf;
 globalThis.fetch=async(input,init)=>{
  const url=typeof input==="string"?input:input instanceof URL?input.href:input.url;
+ if(url==="https://api.openai.com/v1/audio/transcriptions"){
+  if(!(init.body instanceof FormData))throw Error("expected multipart");
+  return Response.json({text:"Qual o valor do curso?"});
+ }
+ if(url==="https://api.openai.com/v1/responses"){
+  const req=JSON.parse(init.body),attachment=req.input[0].content[1];
+  if(req.store!==false||!["input_file","input_image"].includes(attachment.type))throw Error("bad media request");
+  return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:"Gostaria de saber a data da turma."}]}]});
+ }
  if(url.startsWith("https://api.openai.com/")){
   const req=JSON.parse(init.body),ctx=JSON.parse(req.messages[1].content);
   if(ctx.message.includes("QA_FAIL_MODEL"))return new Response("isolated model failure",{status:503});
@@ -40,6 +49,12 @@ globalThis.fetch=async(input,init)=>{
  }
  if(url.startsWith("http://sdr-test.invalid/")){
   if(url.includes("/instance/connectionState/"))return Response.json({instance:{state:url.includes("deadbeefdeadbeef")?"close":"open"}});
+  if(url.includes("/chat/getBase64FromMediaMessage/")){
+   const req=JSON.parse(init.body),id=req.message.key.id;
+   if(req.message.key.fromMe!==false||!req.message.key.remoteJid.endsWith("@s.whatsapp.net"))throw Error("bad media key");
+   const raw=id==="qa-media-audio"?Buffer.from("OggS synthetic"):id==="qa-media-image"?Buffer.from([255,216,255,0]):id==="qa-media-pdf"?Buffer.from("%PDF-1.7 synthetic"):Buffer.from("MZ");
+   return Response.json({base64:raw.toString("base64")});
+  }
   if(url.includes("/message/sendText/")){
    const payload=JSON.parse(init.body);
    appendFileSync(process.env.SDR_TEST_SEND_LOG,JSON.stringify(payload)+"\n");
@@ -438,5 +453,26 @@ assert any("Confirmação de encaminhamento incerta" in x["body"] for x in d["me
 assert not any(x["kind"]=="outbound" for x in d["messages"])
 print("HANDOFF_FAILURE_AND_CONTEXT_OK")
 PYACK
+# Four synthetic attachments via the actual authenticated webhook and engine.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+update app_sdr_control set settings=jsonb_set(jsonb_set(settings,'{hourlyAttempts}','6'),'{perUnitCycle}','2') where unit_id='11111111-1111-4111-8111-111111111111';
+insert into app_sdr_list_contacts(unit_id,list_id,full_name,phone,source_row,state,reason)
+ select '11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555','QA mídia '||n,'551199997000'||n,10+n,'ready','qa' from generate_series(1,4) n;
+insert into app_sdr_members(unit_id,campaign_id,contact_id,phone,permission_ref)
+ select unit_id,'77777777-7777-4777-8777-777777777777',id,phone,'Permissão fictícia de teste' from app_sdr_list_contacts where phone like '551199997000%';
+SQL
+mediahook(){ curl -fsS -o /dev/null -X POST -H 'Content-Type: application/json' --data "$1" "http://127.0.0.1:$appport/api/webhooks/sdr-inbound?token=$(printf '%064d' 0 | tr 0 a)"; }
+for n in 1 2 3 4; do
+ payload=$(python3 -c 'import json,time,sys;n=int(sys.argv[1]);kind,mime,tag=[("audioMessage","audio/ogg","audio"),("imageMessage","image/jpeg","image"),("documentMessage","application/pdf","pdf"),("documentMessage","application/pdf","bad")][n-1];print(json.dumps({"event":"messages.upsert","instance":"star_sdr_11111111111141118111111111111111_abcdef0123456789","data":{"key":{"id":"qa-media-"+tag,"remoteJid":"551199997000"+str(n)+"@s.whatsapp.net","fromMe":False},"message":{kind:{"mimetype":mime,"fileLength":20}},"messageTimestamp":int(time.time())}}))' "$n")
+ mediahook "$payload"; mediahook "$payload"
+done
+test "$("$psql" -At -c "select count(*) from app_sdr_inbound_messages where provider_id like 'qa-media-%'")" = 4
+echo MEDIA_PROCESSING
+for n in 1 2 3 4 5 6; do cron; done
+test "$("$psql" -At -c "select count(*) from app_sdr_inbound_messages where provider_id like 'qa-media-%' and media_status='ready'")" = 3
+test "$("$psql" -At -c "select count(*) from app_sdr_inbound_messages i join app_sdr_members m on m.id=i.member_id where i.provider_id='qa-media-bad' and i.media_status='failed' and m.human_paused")" = 1
+test "$("$psql" -At -c "select count(*) from app_sdr_dispatches d join app_sdr_members m on m.id=d.member_id where m.phone like '551199997000%' and d.state='sent'")" = 3
+test "$("$psql" -At -c "select count(*) from app_sdr_dispatches d join app_sdr_members m on m.id=d.member_id where m.phone='5511999970004'")" = 0
+echo MEDIA_AUDIO_IMAGE_PDF_AND_REVIEW_OK
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"

@@ -40,6 +40,7 @@ export async function getSdrThread(unit:string,member:string,before:string|null)
  const detail=await queryDb(`select m.id,m.contact_id,m.campaign_id,m.phone,m.state member_state,x.state,x.full_name,x.reason,x.crm_lead_id,
  m.human_paused,p.autonomous,p.status campaign_status,l.name campaign_name,co.name course_name,co.value::text price,a.class_date::text,a.city,a.state region,
  m.summary,m.updated_at,s.phone is not null suppressed,
+ (select count(*)::int from app_sdr_inbound_messages i where i.unit_id=m.unit_id and i.member_id=m.id and i.media_status in ('pending','failed')) media_pending,
  (select min(j.due_at) from app_sdr_jobs j where j.unit_id=m.unit_id and j.member_id=m.id and j.state in ('queued','review')) next_task,
  exists(select 1 from app_sdr_dispatches d where d.unit_id=m.unit_id and d.member_id=m.id and d.state in ('uncertain','reserved')) dispatch_attention,
  (select d.handoff_ack_state from app_sdr_dispatches d where d.unit_id=m.unit_id and d.member_id=m.id and d.state='handoff' order by d.created_at desc limit 1) handoff_ack_state,
@@ -48,7 +49,9 @@ export async function getSdrThread(unit:string,member:string,before:string|null)
  if(!detail.rowCount)throw new SdrError("Conversa não encontrada.",404);
  // Only actual provider-confirmed outbound messages are bubbles. Notes and handoff remain separate events.
  const rows=await queryDb(`select * from (
- select i.id::text id,'inbound' kind,i.body,i.received_at at from app_sdr_inbound_messages i where i.unit_id=$1 and i.member_id=$2
+ select i.id::text id,'inbound' kind,case when i.media_type is null then i.body else
+ '['||case i.media_type when 'audio' then 'Áudio' when 'image' then 'Imagem' when 'document' then 'Documento' when 'video' then 'Vídeo' else 'Arquivo' end||' · '||
+ case i.media_status when 'ready' then 'interpretação automática' when 'failed' then 'revisão humana necessária' when 'reviewed' then 'atendido por humano' else 'aguardando interpretação' end||']'||E'\\n'||i.body end body,i.received_at at from app_sdr_inbound_messages i where i.unit_id=$1 and i.member_id=$2
  union all select d.job_id::text id,'outbound' kind,d.body,d.completed_at at from app_sdr_dispatches d where d.unit_id=$1 and d.member_id=$2 and d.state='sent'
  union all select d.job_id::text id,'outbound' kind,d.handoff_ack_body,d.handoff_ack_completed_at at from app_sdr_dispatches d where d.unit_id=$1 and d.member_id=$2 and d.handoff_ack_state='sent'
  union all select d.job_id::text||'-ack' id,'event' kind,case when d.handoff_ack_state='uncertain' then 'Confirmação de encaminhamento incerta: confira o WhatsApp; não haverá reenvio automático.' else 'Confirmação de encaminhamento não enviada; a transferência ao CRM foi preservada.' end body,coalesce(d.handoff_ack_completed_at,d.completed_at) at from app_sdr_dispatches d where d.unit_id=$1 and d.member_id=$2 and d.handoff_ack_state in ('uncertain','not_sent')
