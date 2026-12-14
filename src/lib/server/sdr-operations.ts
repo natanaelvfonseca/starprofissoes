@@ -11,7 +11,7 @@ let schema:Promise<void>|null=null;
 export function ensureSdrOperations(){
  return schema??=(async()=>{
  await ensureSdrIntelligence();await ensureSystemSettingsSchema();
- await ensureRuntimeSchema("sdr-operations-v7",`
+ await ensureRuntimeSchema("sdr-operations-v8",`
  create table if not exists app_sdr_campaigns(
  id uuid primary key default gen_random_uuid(),unit_id uuid not null references app_units(id),
  list_id uuid not null,agent_version_id uuid not null,status text not null default 'draft' check(status in ('draft','planning','paused','closed')),
@@ -81,6 +81,12 @@ export function ensureSdrOperations(){
   job_id uuid primary key references app_sdr_jobs(id),unit_id uuid not null references app_units(id),
   attempts integer not null default 0,next_attempt_at timestamptz,needs_review boolean not null default false,
   updated_at timestamptz not null default now());
+ create table if not exists app_sdr_recovery_events(
+  unit_id uuid not null references app_units(id),request_id uuid not null,job_id uuid not null references app_sdr_jobs(id),
+  member_id uuid not null,actor_id uuid not null references app_users(id),action text not null,
+  prior jsonb not null,created_at timestamptz not null default now(),primary key(unit_id,request_id),
+  foreign key(unit_id,member_id) references app_sdr_members(unit_id,id));
+ create index if not exists app_sdr_recovery_job on app_sdr_recovery_events(unit_id,job_id,created_at desc);
  create index if not exists app_sdr_worker_retries_unit on app_sdr_worker_retries(unit_id,needs_review);
  create table if not exists app_sdr_control(
   unit_id uuid primary key references app_units(id),settings jsonb not null,revision integer not null default 1,
@@ -234,6 +240,7 @@ async function restoreContactQueue(c:PoolClient,unit:string,m:any,p:any){
 export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperation){
  await ensureSdrOperations();
  if(op.action==="resumeContact")await (await import("@/lib/server/sdr-inbound")).ensureSdrInbound();
+ if(op.action==="retryJob"||op.action==="resolveDispatch")await (await import("@/lib/server/sdr-autonomous")).ensureSdrScheduler();
  return withTransaction(async c=>{
  await unitLock(c,unit);
  if(op.action==="create"){
@@ -330,6 +337,50 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  return {prepared,cancelled,dispatchEnabled:false};
  }
  const x=await contact(c,unit,p.list_id,op.contactId);
+ if(op.action==="retryJob"||op.action==="resolveDispatch"){
+  await requireUnlocked(c,unit);
+  const m=await member(c,unit,p.id,x.id);
+  const action=op.action==="retryJob"?"retry":op.resolution;
+  const previous=await c.query("select job_id,member_id,actor_id,action from app_sdr_recovery_events where unit_id=$1 and request_id=$2",[unit,op.requestId]);
+  if(previous.rowCount){
+   const e=previous.rows[0];if(e.job_id!==op.jobId||e.member_id!==m.id||e.actor_id!==actor||e.action!==action)throw new SdrError("Solicitação já utilizada.",409);
+   return {saved:true,replayed:true,recovery:action};
+  }
+  const jobs=await c.query("select * from app_sdr_jobs where unit_id=$1 and member_id=$2 and id=$3 for update",[unit,m.id,op.jobId]);
+  const j=jobs.rows[0];if(!j)throw new SdrError("Tarefa não encontrada neste contato.",404);
+  const dispatch=await c.query("select * from app_sdr_dispatches where unit_id=$1 and member_id=$2 and job_id=$3 for update",[unit,m.id,j.id]);
+  const d=dispatch.rows[0];
+  if(op.action==="retryJob"){
+   if(j.state!=="review"||p.status!=="planning"||!p.autonomous||!p.class_available||p.list_status!=="draft"||m.human_paused||["closed","qualified"].includes(m.state)||x.state==="transferred")throw new SdrError("Tarefa não está disponível para recuperação automática.",409);
+   if(await liveEligibility(c,unit,m.phone))throw new SdrError("Contato não elegível.",409);
+   if(d||(await c.query("select 1 from app_sdr_dispatches where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,m.id])).rowCount||(await c.query("select 1 from app_sdr_manual_messages where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,m.id])).rowCount)throw new SdrError("Envio já registrado ou pendente de conferência; recuperação bloqueada.",409);
+   if((await c.query("select 1 from app_sdr_worker_state where unit_id=$1 and lease_until>now()",[unit])).rowCount)throw new SdrError("Fila em processamento. Atualize e tente novamente.",409);
+   if((await c.query("select 1 from app_sdr_inbound_messages where unit_id=$1 and member_id=$2 and media_status in ('pending','failed')",[unit,m.id])).rowCount)throw new SdrError("Arquivo pendente de revisão humana.",409);
+   const retry=await c.query("select * from app_sdr_worker_retries where unit_id=$1 and job_id=$2 for update",[unit,j.id]);
+   if(!retry.rows[0]?.needs_review)throw new SdrError("A tarefa não está suspensa por falhas.",409);
+   const count=await c.query("select count(*)::int n from app_sdr_recovery_events where unit_id=$1 and job_id=$2 and action='retry' and created_at>now()-interval '1 hour'",[unit,j.id]);
+   if(count.rows[0].n>=2)throw new SdrError("Limite de duas recuperações por hora. Revise a causa da falha.",429);
+   if((await c.query("select 1 from app_sdr_response_drafts where unit_id=$1 and job_id=$2 and status='pending' and created_at>=now()-interval '2 minutes'",[unit,j.id])).rowCount)throw new SdrError("Já existe proposta em processamento.",409);
+   await c.query("insert into app_sdr_recovery_events(unit_id,request_id,job_id,member_id,actor_id,action,prior) values($1,$2,$3,$4,$5,$6,$7::jsonb)",[unit,op.requestId,j.id,m.id,actor,action,JSON.stringify({attempts:retry.rows[0].attempts,nextAttempt:retry.rows[0].next_attempt_at})]);
+   await c.query("update app_sdr_response_drafts set status='failed',completed_at=now() where unit_id=$1 and job_id=$2 and status='pending'",[unit,j.id]);
+   await c.query("update app_sdr_worker_retries set attempts=0,next_attempt_at=now(),needs_review=false,updated_at=now() where unit_id=$1 and job_id=$2",[unit,j.id]);
+   await c.query("update app_sdr_members set updated_at=now() where unit_id=$1 and id=$2",[unit,m.id]);
+   await c.query("update app_sdr_jobs set reason='operator_retry' where unit_id=$1 and id=$2",[unit,j.id]);
+   return {saved:true,replayed:false,recovery:action};
+  }
+  if(!d||d.state!=="uncertain")throw new SdrError("Somente envio incerto pode ser conferido.",409);
+  await c.query("insert into app_sdr_recovery_events(unit_id,request_id,job_id,member_id,actor_id,action,prior) values($1,$2,$3,$4,$5,$6,$7::jsonb)",[unit,op.requestId,j.id,m.id,actor,action,JSON.stringify({state:d.state,reason:d.reason,attemptedAt:d.created_at})]);
+  await c.query("update app_sdr_dispatches set state='resolved',reason=$3,completed_at=now() where unit_id=$1 and job_id=$2",[unit,j.id,op.resolution]);
+  // A resolved uncertain attempt is never automatically replayed. A human can send a new message
+  // after checking the thread. Keep any newer task, and don't reopen terminal contacts.
+  await c.query("update app_sdr_jobs set state=$3,reason=$4,completed_at=now() where unit_id=$1 and id=$2 and state in ('queued','review')",[unit,j.id,op.resolution==="verified_sent"?"done":"cancelled",op.resolution]);
+  await c.query("insert into app_sdr_memory_events(unit_id,member_id,request_id,kind,body,actor_id) values($1,$2,$3,'note',$4,$5)",[unit,m.id,op.requestId,op.resolution==="verified_sent"?"Envio da IA conferido pelo operador no WhatsApp: "+d.body:"Operador conferiu que o envio incerto da IA não ocorreu. Atendimento humano necessário.",actor]);
+  if(!["closed","qualified"].includes(m.state)&&x.state!=="transferred"){
+   if(op.resolution==="verified_sent"&&m.state==="ready")await setState(c,unit,m,"contacted","verified_sent");
+   await c.query("update app_sdr_members set human_paused=true,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id]);
+  }
+  return {saved:true,replayed:false,recovery:action};
+ }
  if(op.action==="suppress"){
  await c.query("insert into app_sdr_suppressions(unit_id,phone,reason,created_by) values($1,$2,$3,$4) on conflict(unit_id,phone) do nothing",[unit,x.phone,op.reason,actor]);
  const ms=await c.query("select id,contact_id from app_sdr_members where unit_id=$1 and phone=$2 and state<>'closed' for update",[unit,x.phone]);
@@ -378,6 +429,7 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  await c.query("update app_sdr_members set summary=$3,updated_at=now() where unit_id=$1 and id=$2",[unit,m.id,op.note]);return {saved:true};
  }
  await requireUnlocked(c,unit);
+ if((await c.query("select 1 from app_sdr_dispatches where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,m.id])).rowCount||(await c.query("select 1 from app_sdr_manual_messages where unit_id=$1 and member_id=$2 and state in ('reserved','uncertain')",[unit,m.id])).rowCount)throw new SdrError("Confira o envio pendente antes de registrar o atendimento.",409);
  if(p.autonomous&&!m.human_paused)throw new SdrError("Pause a IA do contato antes de registrar atendimento manual.",409);
  if(p.status!=="planning"||m.state==="closed"||m.state==="qualified"||!p.class_available||p.list_status!=="draft")throw new SdrError("Atendimento indisponível nesta campanha.",409);
  if(await liveEligibility(c,unit,m.phone))throw new SdrError("Contato deixou de ser elegível. Revise ou encerre.",409);

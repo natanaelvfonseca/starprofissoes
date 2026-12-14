@@ -11,6 +11,8 @@ export const sdrOperationInput=z.discriminatedUnion("action",[
  z.object({action:z.literal("suppress"),campaignId:z.string().uuid(),contactId:z.string().uuid(),reason:z.string().trim().min(3).max(500)}).strict(),
  z.object({action:z.literal("pauseContact"),campaignId:z.string().uuid(),contactId:z.string().uuid()}).strict(),
  z.object({action:z.literal("resumeContact"),campaignId:z.string().uuid(),contactId:z.string().uuid()}).strict(),
+ z.object({action:z.literal("retryJob"),campaignId:z.string().uuid(),contactId:z.string().uuid(),jobId:z.string().uuid(),requestId:z.string().uuid()}).strict(),
+ z.object({action:z.literal("resolveDispatch"),campaignId:z.string().uuid(),contactId:z.string().uuid(),jobId:z.string().uuid(),requestId:z.string().uuid(),resolution:z.enum(["verified_sent","verified_not_sent"]),verified:z.literal(true)}).strict(),
  z.object({action:z.literal("tick"),campaignId:z.string().uuid()}).strict(),
 ]);
 export type SdrOperation=z.infer<typeof sdrOperationInput>;

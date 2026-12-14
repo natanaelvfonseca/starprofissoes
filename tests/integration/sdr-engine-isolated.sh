@@ -474,5 +474,43 @@ test "$("$psql" -At -c "select count(*) from app_sdr_inbound_messages i join app
 test "$("$psql" -At -c "select count(*) from app_sdr_dispatches d join app_sdr_members m on m.id=d.member_id where m.phone like '551199997000%' and d.state='sent'")" = 3
 test "$("$psql" -At -c "select count(*) from app_sdr_dispatches d join app_sdr_members m on m.id=d.member_id where m.phone='5511999970004'")" = 0
 echo MEDIA_AUDIO_IMAGE_PDF_AND_REVIEW_OK
+# Recover a known pre-send failure after fixing the mock provider response.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+update app_sdr_campaigns set status='planning',autonomous=true where id='77777777-7777-4777-8777-777777777778';
+update app_sdr_members set human_paused=true where campaign_id='77777777-7777-4777-8777-777777777778';
+update app_sdr_dispatches set created_at=now()-interval '2 hours',handoff_ack_attempt_at=case when handoff_ack_attempt_at is not null then now()-interval '2 hours' else null end;
+update app_sdr_jobs set state='cancelled',reason='qa_fixture',completed_at=now() where state in ('queued','review') and member_id in (select id from app_sdr_members where phone like '551199997000%');
+SQL
+fail_contact=$("$psql" -At -c "select m.contact_id from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id where j.id='$fail_job'")
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_members set human_paused=false where contact_id='$fail_contact'; update app_sdr_inbound_messages set body='Qual o valor?' where provider_id='qa-failed-model';"
+retry=$(python3 -c 'import json,sys;print(json.dumps({"unitId":"11111111-1111-4111-8111-111111111111","action":"retryJob","campaignId":"77777777-7777-4777-8777-777777777778","contactId":sys.argv[1],"jobId":sys.argv[2],"requestId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa91"}))' "$fail_contact" "$fail_job")
+poststatus(){ curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "$1" "$ops"; }
+before=$(wc -l < "$work/sends.jsonl" | tr -d ' ')
+resumepost "$retry" > "$work/recovery.json"
+resumepost "$retry" > "$work/recovery-replay.json"
+test "$("$psql" -At -c "select attempts||':'||needs_review from app_sdr_worker_retries where job_id='$fail_job'")" = "0:false"
+test "$("$psql" -At -c "select count(*) from app_sdr_recovery_events where job_id='$fail_job' and action='retry' and prior->>'attempts'='3'")" = 1
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$before"
+test "$(poststatus "${retry/aaaaaaaaaa91/aaaaaaaaaa92}")" = 409
+echo RECOVERY_EXECUTION; cron
+test "$("$psql" -At -c "select state from app_sdr_dispatches where job_id='$fail_job'")" = sent
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+1))"
+# The original uncertain send cannot use the retry path. Only a verified outcome
+# unlocks human handling, without scheduling another automatic send.
+uncertain_job=$("$psql" -At -c "select job_id from app_sdr_dispatches where member_id='99999999-9999-4999-8999-999999999992' and state='uncertain'")
+resolution=$(python3 -c 'import json,sys;print(json.dumps({"unitId":"11111111-1111-4111-8111-111111111111","action":"resolveDispatch","campaignId":"77777777-7777-4777-8777-777777777777","contactId":"88888888-8888-4888-8888-888888888882","jobId":sys.argv[1],"requestId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa93","resolution":"verified_not_sent","verified":True}))' "$uncertain_job")
+badretry=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);d["action"]="retryJob";d.pop("resolution");d.pop("verified");d["requestId"]="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa94";print(json.dumps(d))' "$resolution")
+test "$(poststatus "$badretry")" = 409
+unverified=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);d["verified"]=False;print(json.dumps(d))' "$resolution")
+test "$(poststatus "$unverified")" = 400
+resumepost "$resolution" > "$work/resolved-auto.json"
+resumepost "$resolution" > "$work/resolved-auto-replay.json"
+test "$("$psql" -At -c "select state||':'||reason from app_sdr_dispatches where job_id='$uncertain_job'")" = "resolved:verified_not_sent"
+test "$("$psql" -At -c "select state from app_sdr_jobs where id='$uncertain_job'")" = cancelled
+test "$("$psql" -At -c "select human_paused from app_sdr_members where id='99999999-9999-4999-8999-999999999992'")" = t
+test "$("$psql" -At -c "select count(*) from app_sdr_recovery_events where job_id='$uncertain_job'")" = 1
+echo RECOVERY_NO_REPLAY; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+1))"
+echo RECOVERY_AUDIT_AND_UNCERTAIN_OK
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"

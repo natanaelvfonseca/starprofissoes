@@ -28,7 +28,7 @@ export async function getSdrAttendance(unit:string,page:number){
  await ensureSdrAttendance();
  const [items,total,lock]=await Promise.all([
  queryDb(`select j.id,j.kind,j.due_at,j.state,p.id campaign_id,l.name campaign_name,x.id contact_id,x.full_name,x.phone,m.summary,m.state member_state,co.name course_name,a.class_date::text,
- coalesce(d.status,'none') draft_status,coalesce(w.needs_review,false) worker_needs_review,coalesce(w.attempts,0) worker_attempts,w.next_attempt_at,d.decision,d.context_message,d.source_refs,d.created_at draft_created_at,
+ coalesce(d.status,'none') draft_status,coalesce(w.needs_review,false) worker_needs_review,coalesce(w.attempts,0) worker_attempts,w.next_attempt_at,m.human_paused,ledger.state dispatch_state,d.decision,d.context_message,d.source_refs,d.created_at draft_created_at,
  (select body from app_sdr_inbound_messages i where i.unit_id=m.unit_id and i.member_id=m.id order by i.received_at desc,i.id desc limit 1) inbound_message
  from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
  join app_sdr_campaigns p on p.id=m.campaign_id and p.unit_id=m.unit_id
@@ -39,6 +39,7 @@ export async function getSdrAttendance(unit:string,page:number){
  left join lateral(select case when d.member_revision<>m.updated_at then 'stale' when d.status='pending' and d.created_at<now()-interval '2 minutes' then 'failed' else d.status end status,
  case when d.member_revision=m.updated_at and d.status='complete' then d.decision else null end decision,
  d.context_message,d.source_refs,d.created_at from app_sdr_response_drafts d where d.unit_id=j.unit_id and d.job_id=j.id order by d.created_at desc,d.id limit 1)d on true
+ left join app_sdr_dispatches ledger on ledger.job_id=j.id and ledger.unit_id=j.unit_id
  left join app_sdr_worker_retries w on w.job_id=j.id and w.unit_id=j.unit_id
  where j.unit_id=$1 and j.state='review' and p.status='planning' and m.state not in ('closed','qualified')
  and a.status='active' and co.status='active' and a.course_id=l.course_id and a.class_date >= (now() at time zone 'America/Sao_Paulo')::date
