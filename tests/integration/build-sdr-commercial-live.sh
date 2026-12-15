@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 p=Path('src/lib/server/sdr-intelligence.ts').read_text()
 fn=p[p.index('export async function modelDecision('):p.index('export async function runSdrSimulationTurn(')]
-Path(sys.argv[1]).write_text('import {parseSdrProviderDecision,stopDecision,type SdrDecision} from "../sdr-intelligence";\nimport {constrainOperationalDecision} from "../sdr-attendance";\nimport {directCommercialDecision,guardCommercialReply} from "../sdr-commercial";\nclass SdrError extends Error {constructor(message:string,public status=400){super(message)}}\n'+p[p.index('export type Source='):p.index('export async function modelDecision(')]+fn+'\nexport {stopDecision,constrainOperationalDecision};\n')
+Path(sys.argv[1]).write_text('import {parseSdrProviderDecision,stopDecision,type SdrDecision} from "../sdr-intelligence";\nimport {constrainOperationalDecision} from "../sdr-attendance";\nimport {directCommercialDecision,guardCommercialReply,naturalConversationStyle} from "../sdr-commercial";\nclass SdrError extends Error {constructor(message:string,public status=400){super(message)}}\n'+p[p.index('export type Source='):p.index('export async function modelDecision(')]+fn+'\nexport {stopDecision,constrainOperationalDecision};\n')
 PY
 ./node_modules/.bin/esbuild "$probe" --bundle --platform=node --format=esm --outfile="$bundle" >&2
 python3 - "$bundle" <<'PY'

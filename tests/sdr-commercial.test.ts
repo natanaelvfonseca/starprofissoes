@@ -45,3 +45,11 @@ test("remove somente a reapresentação isolada quando já houve atendimento",()
  assert.equal(guardCommercialReply(d,input("Onde é?")).reply,"O curso será em Bauru.");
  assert.equal(guardCommercialReply(d,input("Onde é?",{hasOutbound:false})).reply,d.reply);
 });
+
+test("estilo BH identifica a escola de forma breve e mantém demais agentes intactos",()=>{
+ const natural=directCommercialDecision({...input("Qual o valor?",{hasOutbound:false}),instructions:"[ESTILO_CONVERSA_STAR_BH]"})!;
+ assert.match(natural.reply,/atendimento da Star Profissões/);
+ assert.doesNotMatch(natural.reply,/assistente virtual|valor cadastrado/);
+ assert.match(natural.reply,/R\$ 1\.999,90/);
+ assert.match(directCommercialDecision(input("Qual o valor?",{hasOutbound:false}))!.reply,/assistente virtual/);
+});
