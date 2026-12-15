@@ -13,7 +13,7 @@ type Campaign={autonomous:boolean;id:string;status:string;list_id:string;name:st
 type Overview={campaigns:Campaign[];lists:Array<{id:string;name:string;course_name:string;class_date:string}>;systemLocked:boolean;dispatchEnabled:false};
 type Member={dispatch_attention:string|null;human_paused:boolean|null;id:string;full_name:string;phone:string;state:SdrState;reason:string;member_id:string|null;member_state:string|null;summary:string|null;suppressed:boolean;job_in_review:boolean;events:Array<{kind:string;body:string;outcome:string|null;created_at:string}>};
 type Job={worker_attempts:number;worker_needs_review:boolean;next_attempt_at:string|null;dispatch_state:string|null;id:string;kind:string;state:string;due_at:string;reason:string|null;full_name:string;contact_id:string};
-type BatchResult={prepared:number;skipped:number;examined:number;reasons:Record<string,number>;replayed?:boolean};
+type BatchResult={prepared:number;skipped:number;examined:number;deferred?:number;reasons:Record<string,number>;replayed?:boolean};
 type Details={batch:{source:string;pending:number;excluded:number;prepared:number};campaign:{id:string;status:string;autonomous:boolean};contacts:Member[];total:number;page:number;jobs:Job[];dispatchEnabled:false};
 const date=(s:string)=>new Date(s).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"});
 const select="h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
@@ -62,23 +62,25 @@ function ContactCard({m,campaignId,canRecord,closed,busy,mutate}:{m:Member;campa
 }
 
 function BatchPreparation({campaignId,batch,busy,disabled,mutate}:{campaignId:string;batch:Details["batch"];busy:boolean;disabled:boolean;mutate:(op:SdrOperation)=>Promise<unknown>}){
- const [ref,setRef]=React.useState(""),[confirmed,setConfirmed]=React.useState(false),[result,setResult]=React.useState<BatchResult|null>(null);
+ const [ref,setRef]=React.useState(""),[confirmed,setConfirmed]=React.useState(false),[result,setResult]=React.useState<BatchResult|null>(null),[quantity,setQuantity]=React.useState("5");
+ const limit=Number(quantity),validLimit=Number.isInteger(limit)&&limit>=1&&limit<=Math.min(2000,batch.pending);
  const requestId=React.useRef("");
  async function submit(e:React.FormEvent){
-  e.preventDefault();if(busy||disabled||!confirmed||ref.trim().length<10||!batch.pending)return;
+  e.preventDefault();if(busy||disabled||!confirmed||ref.trim().length<10||!batch.pending||!validLimit)return;
   requestId.current||=crypto.randomUUID();
   try{
-   const r=await mutate({action:"approveBatch",campaignId,permissionRef:ref.trim(),permissionConfirmed:true,requestId:requestId.current}) as BatchResult|undefined;
+   const r=await mutate({action:"approveBatch",campaignId,permissionRef:ref.trim(),permissionConfirmed:true,requestId:requestId.current,maxContacts:limit}) as BatchResult|undefined;
    if(r){setResult(r);setRef("");setConfirmed(false);requestId.current=""}
   }catch{/* Parent handles error; retain request id for safe retry. */}
  }
  return <Card><CardHeader><CardTitle>Preparar contatos em lote</CardTitle><CardDescription>Origem da lista: {batch.source}. A preparação verifica os contatos de toda a lista, não apenas os desta página. Não inicia disparos.</CardDescription></CardHeader><CardContent className="space-y-4">
  <div className="grid grid-cols-3 gap-2">{[{label:"A revisar",value:batch.pending},{label:"Preparados",value:batch.prepared},{label:"Excluídos",value:batch.excluded}].map(x=><div key={x.label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{x.label}</p><p className="text-xl font-semibold tabular-nums">{x.value.toLocaleString("pt-BR")}</p></div>)}</div>
  {disabled?<p className="text-sm text-muted-foreground">Para preparar um lote, a campanha deve estar em preparação ou pausada, com a unidade liberada.</p>:batch.pending>0?<form className="space-y-3" onSubmit={submit}>
+ <div><Label htmlFor="sdr-batch-quantity">Quantidade máxima a preparar</Label><Input id="sdr-batch-quantity" type="number" min={1} max={Math.min(2000,batch.pending)} step={1} required value={quantity} disabled={busy} onChange={e=>{setQuantity(e.target.value);requestId.current="";setConfirmed(false)}}/><p className="text-xs text-muted-foreground">Somente contatos elegíveis até este limite. Os demais permanecem em revisão.</p></div>
  <div><Label htmlFor="sdr-batch-ref">Referência da permissão de contato da lista</Label><Textarea id="sdr-batch-ref" value={ref} required minLength={10} maxLength={500} rows={2} disabled={busy} placeholder="Ex.: registro da origem, data e evidência de permissão para WhatsApp" onChange={e=>{setRef(e.target.value);requestId.current="";setConfirmed(false)}}/></div>
  <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/><span>Verifiquei que a referência informada comprova a permissão de contato de todos os contatos que serão preparados. Se houver permissões diferentes, use a revisão individual ou listas separadas.</span></label>
- <Button disabled={busy||!confirmed||ref.trim().length<10}>{busy?"Preparando…":"Preparar "+batch.pending+" contatos"}</Button>
+ <Button disabled={busy||!confirmed||ref.trim().length<10||!validLimit}>{busy?"Preparando…":"Preparar até "+limit+" contatos"}</Button>
  </form>:<p className="text-sm text-muted-foreground">Não há novos contatos aguardando preparação.</p>}
- {result&&<div role="status" className="rounded-lg border p-3 space-y-2 text-sm"><p className="font-semibold">{result.prepared} preparados · {result.skipped} não incluídos</p>{Object.entries(result.reasons??{}).map(([key,n])=><div key={key} className="flex justify-between gap-2"><span>{reasons[key]??SDR_REASON_LABELS[key]??key}</span><strong>{n}</strong></div>)}<p className="text-xs text-muted-foreground">Nenhuma mensagem foi enviada. Inicie a campanha quando estiver pronta.</p></div>}
+ {result&&<div role="status" className="rounded-lg border p-3 space-y-2 text-sm"><p className="font-semibold">{result.prepared} preparados · {result.skipped} não elegíveis · {result.deferred??0} aguardando próximo lote</p>{Object.entries(result.reasons??{}).map(([key,n])=><div key={key} className="flex justify-between gap-2"><span>{reasons[key]??SDR_REASON_LABELS[key]??key}</span><strong>{n}</strong></div>)}<p className="text-xs text-muted-foreground">Nenhuma mensagem foi enviada. Inicie a campanha quando estiver pronta.</p></div>}
  </CardContent></Card>
 }

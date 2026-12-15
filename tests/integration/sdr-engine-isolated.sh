@@ -216,6 +216,12 @@ emptyplan='{"unitId":"11111111-1111-4111-8111-111111111111","action":"plan","cam
 test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o "$work/emptyplan.json" -w '%{http_code}' -X POST --data "$emptyplan" "$ops")" = 409
 grep -q 'Nenhum contato preparado' "$work/emptyplan.json"
 echo EMPTY_CAMPAIGN_BLOCKED
+smallbatch="${batch/\"permissionConfirmed\":true/\"permissionConfirmed\":true,\"maxContacts\":5}"
+batchpost "$smallbatch" >"$work/smallbatch.json"
+batchpost "$smallbatch" >"$work/smallreplay.json"
+test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "$batch" "$ops")" = 409
+test "$("$psql" -At -c "select count(*) from app_sdr_members where campaign_id='77777777-7777-4777-8777-777777777778'")" = 5
+batch="${batch/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc}"
 batchpost "$batch" >"$work/batch.json"
 batchpost "$batch" >"$work/batchreplay.json"
 curl -fsS -b "$cookie" "$ops?unitId=11111111-1111-4111-8111-111111111111&campaignId=77777777-7777-4777-8777-777777777778" >"$work/batchdetail.json"
@@ -224,8 +230,12 @@ import json,sys,pathlib
 p=pathlib.Path(sys.argv[1])
 get=lambda name:json.loads((p/(name+".json")).read_text())
 r=get("batch")
-assert (r["examined"],r["prepared"],r["skipped"])==(600,595,5),r
-assert r["reasons"]=={"suppressed":1,"enrolled":1,"assigned":1,"ambiguous":1,"active_campaign":1},r
+small=get("smallbatch")
+assert (small["examined"],small["prepared"],small["skipped"],small["deferred"])==(600,5,5,590),small
+assert small["reasons"]=={"suppressed":1,"enrolled":1,"assigned":1,"ambiguous":1,"active_campaign":1},small
+assert get("smallreplay")["replayed"]==True
+assert (r["examined"],r["prepared"],r["skipped"],r["deferred"])==(594,590,4,0),r
+assert r["reasons"]=={"enrolled":1,"assigned":1,"ambiguous":1,"active_campaign":1},r
 assert get("batchreplay")["replayed"]==True
 assert get("batchdetail")["batch"]["prepared"]==595
 assert get("batchdetail")["batch"]["pending"]==4
@@ -233,7 +243,7 @@ print("BATCH_600_CONTACTS_OK")
 PYBATCH
 test "$("$psql" -At -c "select count(*) from app_sdr_members where campaign_id='77777777-7777-4777-8777-777777777778'")" = 595
 test "$("$psql" -At -c "select count(*) from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id where m.campaign_id='77777777-7777-4777-8777-777777777778'")" = 595
-test "$("$psql" -At -c "select count(*) from app_sdr_preparation_batches")" = 1
+test "$("$psql" -At -c "select count(*) from app_sdr_preparation_batches")" = 2
 test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "${batch/true/false}" "$ops")" = 400
 echo BATCH_NO_SEND; cron
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 5

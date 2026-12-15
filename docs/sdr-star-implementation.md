@@ -146,3 +146,6 @@
 ### Estilo conversacional BH
 - Opt-in de estilo por instrução da versão publicada do agente, sem alterar a linguagem de Tramandaí. Identificação breve da escola, uma pergunta-chave por turno, sem apresentação burocrática, nome humano fictício ou simulação de contato anterior. Transparência quando perguntado sobre automação. Respostas de preço/localização usam fatos atuais e linguagem direta. Aceite de contato com consultor encaminha com preferência de horário, não agenda confirmada.
 - 294 testes aprovados, um omitido; build e integração isolada aprovados. Seis cenários adicionais com modelo real e mensagens fictícias aprovados, incluindo pergunta sobre identidade automatizada. Nenhum disparo.
+
+### Preparação de carteira com limite por lote
+A operação de preparação recebe limite opcional de contatos, valida permissões e elegibilidade no servidor, mantém excedentes em revisão e registra o limite na auditoria. O painel inicia com quantidade sugerida de cinco; alterar o limite exige nova confirmação. A preparação continua separada da ativação e não inicia disparos. Teste isolado: cinco preparados entre 600 registros fictícios, 590 elegíveis aguardando o próximo lote, cinco bloqueios preservados, repetição idempotente e rejeição de reutilização da solicitação com limite diferente. 294 testes aprovados, um omitido; build e integração isolada aprovados.

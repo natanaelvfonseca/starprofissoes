@@ -260,7 +260,7 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
   const previous=await c.query("select campaign_id,actor_id,permission_ref,result from app_sdr_preparation_batches where unit_id=$1 and request_id=$2",[unit,op.requestId]);
   if(previous.rowCount){
    const r=previous.rows[0];
-   if(r.campaign_id!==p.id||r.actor_id!==actor||r.permission_ref!==op.permissionRef)throw new SdrError("Solicitação de lote já utilizada.",409);
+   if(r.campaign_id!==p.id||r.actor_id!==actor||r.permission_ref!==op.permissionRef||(r.result.maxContacts??null)!==(op.maxContacts??null))throw new SdrError("Solicitação de lote já utilizada.",409);
    return {...r.result,replayed:true};
   }
   if(p.status==="closed"||p.autonomous)throw new SdrError("Pause a campanha antes de preparar novos contatos.",409);
@@ -293,18 +293,20 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
    if(reason){denied.push({id:x.id,reason});reasons[reason]=(reasons[reason]??0)+1}
    else approved.push(x);
   }
-  // Persist one audit reference per contact. The operator attests the reference covers the entire list.
+  const selected=approved.slice(0,op.maxContacts??approved.length);
+  // A bounded preparation never activates a campaign. Unselected eligible contacts remain in review.
+  // Persist one audit reference per selected contact.
   const inserted=await c.query<{id:string;contact_id:string}>(`insert into app_sdr_members(unit_id,campaign_id,contact_id,phone,permission_ref,approved_by)
    select $1,$2,x.id,x.phone,$3,$4 from unnest($5::uuid[],$6::text[]) as x(id,phone)
-   on conflict do nothing returning id,contact_id`,[unit,p.id,op.permissionRef,actor,approved.map(x=>x.id),approved.map(x=>x.phone)]);
+   on conflict do nothing returning id,contact_id`,[unit,p.id,op.permissionRef,actor,selected.map(x=>x.id),selected.map(x=>x.phone)]);
   const insertedIds=new Set(inserted.rows.map(x=>x.contact_id));
-  for(const x of approved)if(!insertedIds.has(x.id)){denied.push({id:x.id,reason:"active_campaign"});reasons.active_campaign=(reasons.active_campaign??0)+1}
+  for(const x of selected)if(!insertedIds.has(x.id)){denied.push({id:x.id,reason:"active_campaign"});reasons.active_campaign=(reasons.active_campaign??0)+1}
   await c.query("update app_sdr_list_contacts set state='ready',reason='batch_permission' where unit_id=$1 and list_id=$2 and id=any($3::uuid[])",[unit,p.list_id,inserted.rows.map(x=>x.contact_id)]);
   await c.query("insert into app_sdr_jobs(unit_id,member_id,kind,due_at) select $1,id,'activation',now() from unnest($2::uuid[]) as t(id)",[unit,inserted.rows.map(x=>x.id)]);
   // Dynamic exclusions remain available for a future explicit review, never enrolled automatically.
   await c.query(`update app_sdr_list_contacts x set reason=t.reason,state=case when t.reason='suppressed' then 'excluded' else x.state end
    from unnest($3::uuid[],$4::text[]) t(id,reason) where x.unit_id=$1 and x.list_id=$2 and x.id=t.id`,[unit,p.list_id,denied.map(x=>x.id),denied.map(x=>x.reason)]);
-  const result={prepared:inserted.rowCount??0,skipped:denied.length,reasons,examined:rows.rows.length,dispatchEnabled:false};
+  const result={prepared:inserted.rowCount??0,skipped:denied.length,reasons,examined:rows.rows.length,deferred:approved.length-selected.length,maxContacts:op.maxContacts??null,dispatchEnabled:false};
   await c.query("insert into app_sdr_preparation_batches(unit_id,campaign_id,request_id,actor_id,permission_ref,result) values($1,$2,$3,$4,$5,$6::jsonb)",[unit,p.id,op.requestId,actor,op.permissionRef,JSON.stringify(result)]);
   return {...result,replayed:false};
  }
