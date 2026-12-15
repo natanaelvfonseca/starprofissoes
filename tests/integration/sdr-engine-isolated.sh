@@ -212,6 +212,10 @@ SQL
 ops="http://127.0.0.1:$appport/api/sdr/operations"
 batch='{"unitId":"11111111-1111-4111-8111-111111111111","action":"approveBatch","campaignId":"77777777-7777-4777-8777-777777777778","requestId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","permissionRef":"Permissão fictícia para QA em lote","permissionConfirmed":true}'
 batchpost(){ curl -fsS -b "$cookie" -H 'Content-Type: application/json' -X POST --data "$1" "$ops"; }
+emptyplan='{"unitId":"11111111-1111-4111-8111-111111111111","action":"plan","campaignId":"77777777-7777-4777-8777-777777777778"}'
+test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o "$work/emptyplan.json" -w '%{http_code}' -X POST --data "$emptyplan" "$ops")" = 409
+grep -q 'Nenhum contato preparado' "$work/emptyplan.json"
+echo EMPTY_CAMPAIGN_BLOCKED
 batchpost "$batch" >"$work/batch.json"
 batchpost "$batch" >"$work/batchreplay.json"
 curl -fsS -b "$cookie" "$ops?unitId=11111111-1111-4111-8111-111111111111&campaignId=77777777-7777-4777-8777-777777777778" >"$work/batchdetail.json"

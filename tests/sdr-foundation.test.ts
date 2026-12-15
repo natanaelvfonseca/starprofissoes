@@ -28,3 +28,10 @@ test("CSV reconhece aspas, separadores e BOM",()=>{
  assert.deepEqual(p.headers,["Nome","Telefone","Obs"]);assert.equal(p.rows[0][0],"A; B");assert.equal(p.rows[0][2],"linha 1\nlinha 2");
  assert.throws(()=>parseDelimited('Nome;Telefone\n"A;12'),/aspas/);
 });
+
+test("reimporta telefone exportado pelo próprio CRM com proteção de fórmula",()=>{
+ assert.equal(canonicalSdrPhone("'+55 12 99999-1234"),"5512999991234");
+ assert.equal(canonicalSdrPhone("'=SUM(1+2)"),null);
+ const p=parseDelimited("Nome completo;Telefone\nContato QA;'+5512999991234");
+ assert.equal(prepareSdrRows([{fullName:p.rows[0][0],phone:p.rows[0][1],observations:""}]).contacts.length,1);
+});

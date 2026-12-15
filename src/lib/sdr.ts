@@ -11,8 +11,11 @@ export const SDR_REASON_LABELS:Record<string,string>={new:"Novo contato; verific
 // SDR access is independent of the financial module.
 export function canAccessSdr(role:UserRole){return ["DEV","CEO","DIRETOR","MARKETING","GERENTE"].includes(role)}
 export function canonicalSdrPhone(value:unknown):string|null{
- if(typeof value!=="string"||!/^\+?[0-9 ().-]+$/.test(value.trim()))return null;
- const digits=value.replace(/\D/g,"");const full=digits.length===10||digits.length===11?"55"+digits:digits;
+ if(typeof value!=="string")return null;
+ // CRM CSV export escapes +numbers as '+numbers to prevent spreadsheet formulas.
+ const raw=value.trim().replace(/^'(?=\+[0-9])/,"");
+ if(!/^\+?[0-9 ().-]+$/.test(raw))return null;
+ const digits=raw.replace(/\D/g,"");const full=digits.length===10||digits.length===11?"55"+digits:digits;
  return /^55[1-9][0-9](?:[2-5][0-9]{7}|9[0-9]{8})$/.test(full)?full:null;
 }
 export type SdrImportRow={fullName:string;phone:string;observations:string};

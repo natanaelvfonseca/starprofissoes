@@ -310,7 +310,11 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  }
  if(op.action==="plan"||op.action==="pause"||op.action==="close"){
  if(p.status==="closed")throw new SdrError("Campanha encerrada.",409);
- if(op.action==="plan"){await requireUnlocked(c,unit);if(!p.class_available||p.list_status!=="draft")throw new SdrError("Turma ou lista indisponível.",409)}
+ if(op.action==="plan"){
+  await requireUnlocked(c,unit);if(!p.class_available||p.list_status!=="draft")throw new SdrError("Turma ou lista indisponível.",409);
+  const prepared=await c.query("select 1 from app_sdr_members where unit_id=$1 and campaign_id=$2 and state not in ('closed','qualified') limit 1",[unit,p.id]);
+  if(!prepared.rowCount)throw new SdrError("Nenhum contato preparado para a IA. Prepare a carteira antes de iniciar a campanha.",409);
+ }
  const state=op.action==="plan"?"planning":op.action==="pause"?"paused":"closed";
  await c.query("update app_sdr_campaigns set status=$3,autonomous=($3='planning'),updated_at=now() where unit_id=$1 and id=$2",[unit,p.id,state]);
  if(state==="closed"){
