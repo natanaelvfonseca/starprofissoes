@@ -1,5 +1,5 @@
 import type {SdrDecision} from "./sdr-intelligence.ts";
-export type CommercialContext={course:string;price:string;city:string;state:string;date:string;task:string;maxFollowups:number;scheduledFollowups:number;hasOutbound?:boolean};
+export type CommercialContext={course:string;price:string;city:string;state:string;date:string;task:string;maxFollowups:number;scheduledFollowups:number;hasOutbound?:boolean;openingVariant?:number};
 export function commercialContext(value:unknown):CommercialContext|null{
  if(!value||typeof value!=="object")return null;
  const c=value as CommercialContext;
@@ -28,7 +28,21 @@ function result(reply:string,summary:string,action:SdrDecision["action"]="reply"
 // Only narrowly matched, standalone questions use verified CRM facts. Complex
 // or compound objections stay with the model; never silently discard another ask.
 export function directCommercialDecision(input:{context:unknown;message:string;history:unknown;summary:string;instructions?:string}):SdrDecision|null{
- const c=commercialContext(input.context);if(!c||c.task!=="inbound")return null;
+ const c=commercialContext(input.context);if(!c)return null;
+ // Different genuine discovery questions, not cosmetic identity changes.
+ // Only an untouched BH activation qualifies; never replace a conversation.
+ if(c.task==="activation"&&naturalConversationStyle(input.instructions)&&c.hasOutbound===false&&Number.isSafeInteger(c.openingVariant)&&Array.isArray(input.history)&&input.history.length===0&&input.message==="Preparar primeira abordagem; não houve mensagem recebida nesta solicitação."){
+  const n=c.openingVariant!;const course=c.course.trim();
+  if(!course||course.length>100)return null;
+  const openers=[
+   `Oi! Aqui é o atendimento da Star Profissões. Você ainda tem interesse em conhecer o curso de ${course}?`,
+   `Olá! Atendimento da Star Profissões por aqui. Você está pensando em começar na área de ${course} ou já trabalha nela?`,
+   `Oi! Aqui é o atendimento da Star Profissões. Você gostaria de saber como funciona a próxima turma de ${course}?`,
+   `Olá! Aqui é o atendimento da Star Profissões. Fazer um curso de ${course} está nos seus planos neste momento?`
+  ];
+  return result(openers[((n%openers.length)+openers.length)%openers.length],"Primeira abordagem sobre o interesse no curso, aguardando resposta.","reply",null,"unknown");
+ }
+ if(c.task!=="inbound")return null;
  const t=normalize(input.message).replace(/^(?:oi|ola|bom dia|boa tarde|boa noite)[,!. ]+/,"");
  const natural=naturalConversationStyle(input.instructions);
  const intro=introductory(c,input.history,natural),price=formatCoursePrice(c.price),date=dateLabel(c.date);

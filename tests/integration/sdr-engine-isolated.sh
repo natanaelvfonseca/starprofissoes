@@ -516,5 +516,31 @@ test "$("$psql" -At -c "select count(*) from app_sdr_recovery_events where job_i
 echo RECOVERY_NO_REPLAY; cron
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+1))"
 echo RECOVERY_AUDIT_AND_UNCERTAIN_OK
+# Pace only synthetic proactive tasks. Mock provider prevents all real network traffic.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+update app_sdr_members set human_paused=true;
+update app_sdr_jobs set state='cancelled',reason='qa_pacing_fixture',completed_at=now() where state in ('queued','review');
+update app_sdr_dispatches set created_at=now()-interval '2 hours',completed_at=now()-interval '2 hours',handoff_ack_attempt_at=case when handoff_ack_attempt_at is not null then now()-interval '2 hours' else null end;
+update app_sdr_control set settings=settings||'{"enabled":true,"hourlyAttempts":5,"perUnitCycle":1,"minProactiveIntervalMinutes":12}'::jsonb where unit_id='11111111-1111-4111-8111-111111111111';
+update app_sdr_agent_versions set instructions='[ESTILO_CONVERSA_STAR_BH] QA' where id='66666666-6666-4666-8666-666666666666';
+update app_sdr_campaigns set status='planning',autonomous=true where id='77777777-7777-4777-8777-777777777777';
+insert into app_sdr_list_contacts(unit_id,list_id,full_name,phone,source_row,state,reason)
+ select '11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555555','QA intervalo '||n,'551199996000'||n,100+n,'ready','qa' from generate_series(1,2) n;
+insert into app_sdr_members(unit_id,campaign_id,contact_id,phone,permission_ref)
+ select unit_id,'77777777-7777-4777-8777-777777777777',id,phone,'Permissão fictícia de teste' from app_sdr_list_contacts where phone like '551199996000%';
+insert into app_sdr_jobs(unit_id,member_id,kind,due_at)
+ select unit_id,id,'activation',now() from app_sdr_members where phone like '551199996000%';
+SQL
+before=$(wc -l < "$work/sends.jsonl" | tr -d ' ')
+echo PACED_FIRST; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+1))"
+echo PACED_BLOCK_EARLY; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+1))"
+test "$("$psql" -At -c "select count(*) from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id where m.phone like '551199996000%' and j.kind='activation' and j.state='review'")" = 1
+"$psql" -v ON_ERROR_STOP=1 -q -c "update app_sdr_dispatches set created_at=now()-interval '13 minutes',completed_at=now()-interval '13 minutes' where member_id in (select id from app_sdr_members where phone like '551199996000%');"
+echo PACED_AFTER_INTERVAL; cron
+test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = "$((before+2))"
+test "$("$psql" -At -c "select count(distinct d.body) from app_sdr_dispatches d join app_sdr_members m on m.id=d.member_id where m.phone like '551199996000%' and d.state='sent'")" = 2
+echo PACING_AND_CONTEXTUAL_OPENING_OK
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"

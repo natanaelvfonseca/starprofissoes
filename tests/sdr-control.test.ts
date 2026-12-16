@@ -26,3 +26,11 @@ test("intervalo padrão é aplicado sem substituir retorno explícito",()=>{
  assert.equal(automaticFollowup({...reply,action:"followup",nextFollowupHours:72},"inbound",0,2,48),72);
  assert.equal(automaticFollowup(reply,"activation",2,2,48),null);
 });
+
+test("intervalo proativo é opcional e rejeita configurações fora da faixa",()=>{
+ assert.equal(sdrControlInput.safeParse(d).success,true);
+ const p={...d,hourlyAttempts:5,perUnitCycle:1,minProactiveIntervalMinutes:12};
+ assert.equal(effectiveSdrControl(p,{}).minProactiveIntervalMinutes,12);
+ assert.equal(sdrControlInput.safeParse({...p,minProactiveIntervalMinutes:-1}).success,false);
+ assert.equal(sdrControlInput.safeParse({...p,minProactiveIntervalMinutes:61}).success,false);
+});

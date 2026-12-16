@@ -56,7 +56,7 @@ export async function getSdrAttendance(unit:string,page:number){
 }
 export async function getJob(c:PoolClient,unit:string,jobId:string){
  const r=await c.query(`select j.id job_id,j.kind,j.state job_state,m.id member_id,m.state member_state,m.phone,m.summary,m.updated_at member_revision,
- m.campaign_id,m.human_paused,m.contact_id,p.autonomous,x.full_name,v.name agent_name,v.instructions,v.max_followups,l.course_id,l.attendance_id,
+ m.campaign_id,m.human_paused,m.contact_id,p.autonomous,x.full_name,x.source_row,v.name agent_name,v.instructions,v.max_followups,l.course_id,l.attendance_id,
  co.name course_name,co.value::text price,a.city,a.state class_state,a.class_date::text
  from app_sdr_jobs j join app_sdr_members m on m.id=j.member_id and m.unit_id=j.unit_id
  join app_sdr_campaigns p on p.id=m.campaign_id and p.unit_id=m.unit_id
@@ -108,7 +108,7 @@ export async function generateSdrDraft(input:{unit:string;actor:string|null;jobI
  if("replay" in reserved)return {decision:reserved.replay,replayed:true,dispatchEnabled:false};
  try{
  const {j,message,sources,history,followups,hasOutbound}=reserved;
- const decision=stopDecision(message)??await modelDecision({agent:j.agent_name,instructions:j.instructions,context:{course:j.course_name,price:j.price,city:j.city,state:j.class_state,date:j.class_date,task:j.kind,hasOutbound,maxFollowups:j.max_followups,scheduledFollowups:followups},summary:redactOperationalText(j.summary,j.full_name),history,message:message|| (j.kind==="activation"?"Preparar primeira abordagem; não houve mensagem recebida nesta solicitação.":j.kind==="inbound"?"Preparar resposta considerando a mensagem recebida e o histórico revisado.":"Preparar retorno considerando somente o histórico registrado."),sources,mode:"review"});
+ const decision=stopDecision(message)??await modelDecision({agent:j.agent_name,instructions:j.instructions,context:{course:j.course_name,price:j.price,city:j.city,state:j.class_state,date:j.class_date,task:j.kind,hasOutbound,openingVariant:j.source_row,maxFollowups:j.max_followups,scheduledFollowups:followups},summary:redactOperationalText(j.summary,j.full_name),history,message:message|| (j.kind==="activation"?"Preparar primeira abordagem; não houve mensagem recebida nesta solicitação.":j.kind==="inbound"?"Preparar resposta considerando a mensagem recebida e o histórico revisado.":"Preparar retorno considerando somente o histórico registrado."),sources,mode:"review"});
  const result=await withTransaction(async c=>{
  await unitLock(c,input.unit);await requireUnlocked(c,input.unit);
  const current=await getJob(c,input.unit,input.jobId);

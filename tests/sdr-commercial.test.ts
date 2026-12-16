@@ -53,3 +53,20 @@ test("estilo BH identifica a escola de forma breve e mantém demais agentes inta
  assert.match(natural.reply,/R\$ 1\.999,90/);
  assert.match(directCommercialDecision(input("Qual o valor?",{hasOutbound:false}))!.reply,/assistente virtual/);
 });
+
+test("primeiras abordagens BH usam perguntas distintas, sem inventar fatos ou se reapresentar",()=>{
+ const base={...input("Preparar primeira abordagem; não houve mensagem recebida nesta solicitação.",{task:"activation",hasOutbound:false}),history:[],instructions:"[ESTILO_CONVERSA_STAR_BH]"};
+ const messages=Array.from({length:4},(_,openingVariant)=>directCommercialDecision({...base,context:{...base.context,openingVariant}})!);
+ assert.equal(new Set(messages.map(d=>d.reply)).size,4);
+ for(const d of messages){
+  assert.match(d.reply,/Star Profissões/);
+  assert.match(d.reply,/Máquinas Pesadas/);
+  assert.equal((d.reply.match(/\?/g)||[]).length,1);
+  assert.equal(d.action,"reply");assert.equal(d.nextFollowupHours,null);
+ }
+ const first={...base,context:{...base.context,openingVariant:1}};
+ assert.equal(directCommercialDecision({...first,context:{...first.context,hasOutbound:true}}),null);
+ assert.equal(directCommercialDecision({...first,history:[{speaker:"lead",body:"Oi"}]}),null);
+ assert.equal(directCommercialDecision({...first,instructions:"Outro agente"}),null);
+ assert.equal(directCommercialDecision({...first,message:"Qual o preço?"}),null);
+});

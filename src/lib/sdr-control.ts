@@ -4,7 +4,7 @@ export const sdrControlInput=z.object({
  enabled:z.boolean(),days:z.array(z.number().int().min(1).max(7)).min(1).max(7).refine(a=>new Set(a).size===a.length),
  startHour:z.number().int().min(0).max(23),endHour:z.number().int().min(1).max(24),
  hourlyAttempts:z.number().int().min(1).max(60),perUnitCycle:z.number().int().min(1).max(3),
- firstFollowupHours:z.number().int().min(1).max(168)
+ firstFollowupHours:z.number().int().min(1).max(168),minProactiveIntervalMinutes:z.number().int().min(0).max(60).optional()
 }).strict().refine(p=>p.startHour<p.endHour,{message:"Horário final deve ser posterior ao inicial."});
 export type SdrControl=z.infer<typeof sdrControlInput>;
 export const sdrControlUpdate=z.object({revision:z.number().int().nonnegative(),settings:sdrControlInput}).strict();

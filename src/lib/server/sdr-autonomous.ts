@@ -86,6 +86,15 @@ async function hasCapacity(c:PoolClient,unit:string,limit:number){
  const r=await c.query("select count(*)::int n from app_sdr_dispatches where unit_id=$1 and ((state in ('reserved','sent','uncertain','resolved') and created_at>now()-interval '1 hour') or handoff_ack_attempt_at>now()-interval '1 hour')",[unit]);
  return r.rows[0].n<limit;
 }
+// Pace proactive work using the durable outbound ledger, never a process-local timer.
+async function hasProactiveGap(c:PoolClient,unit:string,minutes:number,exceptJob:string|null=null){
+ if(minutes===0)return true;
+ const r=await c.query(`select not exists(select 1 from app_sdr_dispatches d
+ where d.unit_id=$1 and ($3::uuid is null or d.job_id<>$3::uuid)
+ and ((d.state in ('reserved','sent','uncertain','resolved') and greatest(d.created_at,coalesce(d.completed_at,d.created_at))>now()-make_interval(mins=>$2::int))
+ or d.handoff_ack_attempt_at>now()-make_interval(mins=>$2::int))) available`,[unit,minutes,exceptJob]);
+ return r.rows[0]?.available===true;
+}
 const HANDOFF_ACK="Seu atendimento foi encaminhado à equipe comercial da Star Profissões. Um consultor poderá dar continuidade e esclarecer suas dúvidas por aqui ou pelo canal de atendimento da escola.";
 // The CRM transfer commits first. A separate one-shot reservation protects the
 // confirmation from duplication, including a crash or ambiguous provider response.
@@ -166,6 +175,7 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
    await assertOwned(c,unit,ch.rows[0].session_name);
    // Worker preflight already checked state; recheck fresh immediately before provider send.
    if(!await hasCapacity(c,unit,policy.hourlyAttempts))return "limited";
+   if(j.kind!=="inbound"&&!await hasProactiveGap(c,unit,policy.minProactiveIntervalMinutes??0))return "limited";
    const r=await c.query("insert into app_sdr_dispatches(job_id,unit_id,member_id,request_id,token,state,body) values($1,$2,$3,$4,$5,'reserved',$6) on conflict do nothing returning job_id",[jobId,unit,j.member_id,requestId,token,decision.reply]);
    return r.rowCount?"reserved":"skipped";
   });
@@ -183,6 +193,7 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
    await assertLease(c,unit,lease);
    const {settings:policy}=await readSdrControl(unit,c);
    if(!sdrControlWindow(new Date(),policy)||!await hasCapacity(c,unit,policy.hourlyAttempts+1))throw Error("policy_changed");
+   if(j.kind!=="inbound"&&!await hasProactiveGap(c,unit,policy.minProactiveIntervalMinutes??0,jobId))throw Error("policy_changed");
    const ch=await c.query("select session_name from app_sdr_whatsapp_connections where unit_id=$1 and enabled and webhook_configured_at is not null for share",[unit]);
    if(!ch.rowCount)throw Error("channel_missing");
    const name=ch.rows[0].session_name;
@@ -261,8 +272,11 @@ export async function runSdrAutonomous(){
      and not exists(select 1 from app_sdr_dispatches d where d.job_id=j.id or (d.unit_id=j.unit_id and d.member_id=m.id and d.state in ('reserved','uncertain')))
      and not exists(select 1 from app_sdr_manual_messages h where h.unit_id=m.unit_id and h.member_id=m.id and h.state in ('reserved','uncertain'))
      and not exists(select 1 from app_sdr_response_drafts d where d.job_id=j.id and d.created_at>now()-interval '90 seconds')
-     and (j.kind='inbound' or (select count(*) from app_sdr_dispatches d where d.unit_id=j.unit_id and ((d.state in ('reserved','sent','uncertain','resolved') and d.created_at>now()-interval '1 hour') or d.handoff_ack_attempt_at>now()-interval '1 hour'))<$2)
-     order by case j.kind when 'inbound' then 0 when 'followup' then 1 else 2 end,j.due_at,j.id limit 1`,[u.unit_id,policy.hourlyAttempts]);
+     and (j.kind='inbound' or ((select count(*) from app_sdr_dispatches d where d.unit_id=j.unit_id and ((d.state in ('reserved','sent','uncertain','resolved') and d.created_at>now()-interval '1 hour') or d.handoff_ack_attempt_at>now()-interval '1 hour'))<$2
+      and ($3::int=0 or not exists(select 1 from app_sdr_dispatches d where d.unit_id=j.unit_id
+       and ((d.state in ('reserved','sent','uncertain','resolved') and greatest(d.created_at,coalesce(d.completed_at,d.created_at))>now()-make_interval(mins=>$3::int))
+        or d.handoff_ack_attempt_at>now()-make_interval(mins=>$3::int))))))
+     order by case j.kind when 'inbound' then 0 when 'followup' then 1 else 2 end,j.due_at,j.id limit 1`,[u.unit_id,policy.hourlyAttempts,policy.minProactiveIntervalMinutes??0]);
     const item=candidates.rows[0];if(!item)break;
     const r=await processOne(item,lease);
     for(const k of Object.keys(counts) as (keyof Counts)[])counts[k]+=r[k];
