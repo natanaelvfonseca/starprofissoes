@@ -97,8 +97,11 @@ echo NO_DUPLICATE_OR_PAUSED; cron
 test "$(wc -l < "$work/sends.jsonl" | tr -d ' ')" = 1
 test "$("$psql" -At -c "select count(*) from app_sdr_dispatches where state='sent'")" = 1
 # Trigger inbound twice using the same fictional provider id.
-payload=$(python3 -c 'import json,time;print(json.dumps({"event":"messages.upsert","instance":"star_sdr_11111111111141118111111111111111_abcdef0123456789","data":{"key":{"id":"qa-inbound-1","remoteJid":"5511999991111@s.whatsapp.net","fromMe":False},"message":{"conversation":"Quero fazer a matrícula"},"messageTimestamp":int(time.time())}}))')
-for n in 1 2; do curl -fsS -o /dev/null -w 'INBOUND=%{http_code}\n' -X POST -H 'Content-Type: application/json' --data "$payload" "http://127.0.0.1:$appport/api/webhooks/sdr-inbound?token=$(printf '%064d' 0 | tr 0 a)"; done
+payload=$(python3 -c 'import json,time;print(json.dumps({"event":"messages.upsert","instance":"star_sdr_11111111111141118111111111111111_abcdef0123456789","data":{"key":{"id":"qa-inbound-1","remoteJid":"123456789012345@lid","remoteJidAlt":"551199991111@s.whatsapp.net","fromMe":False},"message":{"conversation":"Quero fazer a matrícula"},"messageTimestamp":int(time.time())}}))')
+curl -fsS -o /dev/null -w 'INBOUND_LID=%{http_code}\n' -X POST -H 'Content-Type: application/json' --data "$payload" "http://127.0.0.1:$appport/api/webhooks/sdr-inbound?token=$(printf '%064d' 0 | tr 0 a)"
+# The same provider message may later arrive with the canonical PN.
+canonical=$(python3 -c 'import json,sys; x=json.loads(sys.argv[1]);x["data"]["key"]["remoteJid"]="5511999991111@s.whatsapp.net";x["data"]["key"].pop("remoteJidAlt");print(json.dumps(x))' "$payload")
+curl -fsS -o /dev/null -w 'INBOUND_PN_REPLAY=%{http_code}\n' -X POST -H 'Content-Type: application/json' --data "$canonical" "http://127.0.0.1:$appport/api/webhooks/sdr-inbound?token=$(printf '%064d' 0 | tr 0 a)"
 test "$("$psql" -At -c "select count(*) from app_sdr_inbound_messages")" = 1
 echo HANDOFF; cron
 test "$("$psql" -At -c "select handoff_ack_state from app_sdr_dispatches where state='handoff'")" = sent
