@@ -16,9 +16,11 @@ export function ensureSdrOperations(){
  id uuid primary key default gen_random_uuid(),unit_id uuid not null references app_units(id),
  list_id uuid not null,agent_version_id uuid not null,status text not null default 'draft' check(status in ('draft','planning','paused','closed')),
  created_by uuid references app_users(id),created_at timestamptz not null default now(),updated_at timestamptz not null default now(),
- unique(unit_id,id),unique(unit_id,list_id),
+ unique(unit_id,id),
  foreign key(unit_id,list_id) references app_sdr_lists(unit_id,id),
  foreign key(unit_id,agent_version_id) references app_sdr_agent_versions(unit_id,id));
+ alter table app_sdr_campaigns drop constraint if exists app_sdr_campaigns_unit_id_list_id_key;
+ create unique index if not exists app_sdr_campaign_one_active_list on app_sdr_campaigns(unit_id,list_id) where status<>'closed';
  create table if not exists app_sdr_members(
  id uuid primary key default gen_random_uuid(),unit_id uuid not null,campaign_id uuid not null,
  contact_id uuid not null references app_sdr_list_contacts(id),phone text not null,
@@ -158,7 +160,7 @@ export async function getSdrOperations(unit:string,campaignId:string|null,page:n
  join app_course_attendances a on a.id=l.attendance_id and a.unit_id=l.unit_id join app_courses c on c.id=l.course_id and c.unit_id=l.unit_id
  where l.unit_id=$1 and l.status='draft' and a.status='active' and c.status='active' and a.course_id=l.course_id
  and a.class_date >= (now() at time zone 'America/Sao_Paulo')::date
- and not exists(select 1 from app_sdr_campaigns p where p.unit_id=l.unit_id and p.list_id=l.id)
+ and not exists(select 1 from app_sdr_campaigns p where p.unit_id=l.unit_id and p.list_id=l.id and p.status<>'closed')
  order by l.created_at desc limit 100`,[unit]),
  queryDb("select key,value from app_system_settings where key in ('system_locked',$1)",["system_locked_unit:"+unit])]);
  return {campaigns:campaigns.rows,lists:lists.rows,systemLocked:lock.rows.find(x=>x.key==="system_locked")?.value!=="false"||lock.rows.some(x=>x.key!=="system_locked"&&x.value!=="false"),dispatchEnabled:false};
@@ -244,7 +246,8 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  return withTransaction(async c=>{
  await unitLock(c,unit);
  if(op.action==="create"){
- const existing=await c.query("select id from app_sdr_campaigns where unit_id=$1 and list_id=$2",[unit,op.listId]);if(existing.rowCount)return {id:existing.rows[0].id,replayed:true};
+ await requireUnlocked(c,unit);
+ const existing=await c.query("select id from app_sdr_campaigns where unit_id=$1 and list_id=$2 and status<>'closed'",[unit,op.listId]);if(existing.rowCount)return {id:existing.rows[0].id,replayed:true};
  const r=await c.query(`insert into app_sdr_campaigns(unit_id,list_id,agent_version_id,created_by)
  select l.unit_id,l.id,v.id,$3 from app_sdr_lists l
  join app_sdr_agent_versions v on v.unit_id=l.unit_id and v.status='published'
@@ -260,7 +263,7 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
   const previous=await c.query("select campaign_id,actor_id,permission_ref,result from app_sdr_preparation_batches where unit_id=$1 and request_id=$2",[unit,op.requestId]);
   if(previous.rowCount){
    const r=previous.rows[0];
-   if(r.campaign_id!==p.id||r.actor_id!==actor||r.permission_ref!==op.permissionRef)throw new SdrError("Solicitação de lote já utilizada.",409);
+   if(r.campaign_id!==p.id||r.actor_id!==actor||r.permission_ref!==op.permissionRef||(r.result.requestedLimit??null)!==(op.limit??null))throw new SdrError("Solicitação de lote já utilizada.",409);
    return {...r.result,replayed:true};
   }
   if(p.status==="closed"||p.autonomous)throw new SdrError("Pause a campanha antes de preparar novos contatos.",409);
@@ -287,11 +290,12 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
   }
   const suppressed=new Set((await c.query("select phone from app_sdr_suppressions where unit_id=$1 and phone=any($2::text[])",[unit,phones])).rows.map(r=>r.phone));
   const active=new Set((await c.query("select phone from app_sdr_members where unit_id=$1 and phone=any($2::text[]) and state<>'closed'",[unit,phones])).rows.map(r=>r.phone));
+  const priorPhones=new Set((await c.query("select m.phone from app_sdr_members m join app_sdr_campaigns p on p.unit_id=m.unit_id and p.id=m.campaign_id where m.unit_id=$1 and p.list_id=$2 and p.id<>$3 and m.phone=any($4::text[])",[unit,p.list_id,p.id,phones])).rows.map(r=>r.phone));
   for(const x of rows.rows){
    const classified=classifySdrMatch(Array.from(matches.get(x.phone)?.values()??[]));
-   const reason=canonicalSdrPhone(x.phone)!==x.phone?"invalid":suppressed.has(x.phone)?"suppressed":classified.state==="excluded"?classified.reason:active.has(x.phone)?"active_campaign":null;
+   const reason=canonicalSdrPhone(x.phone)!==x.phone?"invalid":suppressed.has(x.phone)?"suppressed":classified.state==="excluded"?classified.reason:active.has(x.phone)?"active_campaign":priorPhones.has(x.phone)?"prior_campaign":null;
    if(reason){denied.push({id:x.id,reason});reasons[reason]=(reasons[reason]??0)+1}
-   else approved.push(x);
+   else if(approved.length<(op.limit??2000))approved.push(x);
   }
   // Persist one audit reference per contact. The operator attests the reference covers the entire list.
   const inserted=await c.query<{id:string;contact_id:string}>(`insert into app_sdr_members(unit_id,campaign_id,contact_id,phone,permission_ref,approved_by)
@@ -304,7 +308,7 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
   // Dynamic exclusions remain available for a future explicit review, never enrolled automatically.
   await c.query(`update app_sdr_list_contacts x set reason=t.reason,state=case when t.reason='suppressed' then 'excluded' else x.state end
    from unnest($3::uuid[],$4::text[]) t(id,reason) where x.unit_id=$1 and x.list_id=$2 and x.id=t.id`,[unit,p.list_id,denied.map(x=>x.id),denied.map(x=>x.reason)]);
-  const result={prepared:inserted.rowCount??0,skipped:denied.length,reasons,examined:rows.rows.length,dispatchEnabled:false};
+  const result={prepared:inserted.rowCount??0,skipped:denied.length,reasons,examined:rows.rows.length,requestedLimit:op.limit??null,dispatchEnabled:false};
   await c.query("insert into app_sdr_preparation_batches(unit_id,campaign_id,request_id,actor_id,permission_ref,result) values($1,$2,$3,$4,$5,$6::jsonb)",[unit,p.id,op.requestId,actor,op.permissionRef,JSON.stringify(result)]);
   return {...result,replayed:false};
  }
@@ -394,12 +398,14 @@ export async function mutateSdrOperations(unit:string,actor:string,op:SdrOperati
  }
  if(p.status==="closed")throw new SdrError("Campanha encerrada.",409);
  if(op.action==="approve"){
+ await requireUnlocked(c,unit);
  if(!p.class_available||p.list_status!=="draft")throw new SdrError("Turma ou lista indisponível.",409);
  const prior=await c.query("select id,state from app_sdr_members where unit_id=$1 and campaign_id=$2 and contact_id=$3",[unit,p.id,x.id]);
  if(prior.rowCount)return {id:prior.rows[0].id,replayed:true};
  if(x.state!=="review")throw new SdrError("Contato não está elegível para revisão.",409);
  const denied=await liveEligibility(c,unit,x.phone);if(denied)throw new SdrError("Contato não elegível: "+denied,409);
  if((await c.query("select 1 from app_sdr_members where unit_id=$1 and phone=$2 and state<>'closed'",[unit,x.phone])).rowCount)throw new SdrError("Contato já vinculado a outra campanha.",409);
+ if((await c.query("select 1 from app_sdr_members m join app_sdr_campaigns p on p.unit_id=m.unit_id and p.id=m.campaign_id where m.unit_id=$1 and m.phone=$2 and p.list_id=$3 and p.id<>$4",[unit,x.phone,p.list_id,p.id])).rowCount)throw new SdrError("Contato já preparado em campanha anterior desta lista.",409);
  const r=await c.query("insert into app_sdr_members(unit_id,campaign_id,contact_id,phone,permission_ref,approved_by) values($1,$2,$3,$4,$5,$6) returning id",[unit,p.id,x.id,x.phone,op.permissionRef,actor]);
  const m={id:r.rows[0].id,contact_id:x.id};
  await setState(c,unit,m,"ready","reviewed_permission");

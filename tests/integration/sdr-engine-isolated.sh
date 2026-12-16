@@ -544,3 +544,41 @@ test "$("$psql" -At -c "select count(distinct d.body) from app_sdr_dispatches d 
 echo PACING_AND_CONTEXTUAL_OPENING_OK
 echo ISOLATED_E2E_OK
 "$psql" -At -c "select state,count(*) from app_sdr_dispatches group by state order by state;"
+# A closed campaign must not consume the list permanently; its members must
+# never silently re-enter a new campaign, and the limited batch is replay-safe.
+"$psql" -v ON_ERROR_STOP=1 -q <<'SQL'
+insert into app_sdr_lists(id,unit_id,attendance_id,course_id,name,source,goal,request_id,payload_hash,input_count,invalid_count,duplicate_count)
+ values('55555555-5555-4555-8555-555555555559','11111111-1111-4111-8111-111111111111','44444444-4444-4444-8444-444444444444','33333333-3333-4333-8333-333333333333','Reinício QA','Origem fictícia','activation',gen_random_uuid(),'qa-restart',8,0,0);
+insert into app_sdr_campaigns(id,unit_id,list_id,agent_version_id,status,autonomous)
+ values('77777777-7777-4777-8777-77777777777a','11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555559','66666666-6666-4666-8666-666666666666','closed',false);
+insert into app_sdr_list_contacts(unit_id,list_id,full_name,phone,source_row,state,reason)
+ select '11111111-1111-4111-8111-111111111111','55555555-5555-4555-8555-555555555559','Reinício QA '||i,'551197777000'||i,i,'review','new' from generate_series(1,8) i;
+insert into app_sdr_members(unit_id,campaign_id,contact_id,phone,permission_ref,state)
+ select unit_id,'77777777-7777-4777-8777-77777777777a',id,phone,'Permissão fictícia antiga','closed' from app_sdr_list_contacts where list_id='55555555-5555-4555-8555-555555555559' and source_row=1;
+SQL
+curl -fsS -b "$cookie" "$ops?unitId=11111111-1111-4111-8111-111111111111" > "$work/restart-overview.json"
+python3 - "$work/restart-overview.json" <<'PYQA'
+import json,sys
+r=json.load(open(sys.argv[1]))
+assert any(x["id"]=="55555555-5555-4555-8555-555555555559" for x in r["lists"])
+PYQA
+create='{"unitId":"11111111-1111-4111-8111-111111111111","action":"create","listId":"55555555-5555-4555-8555-555555555559"}'
+batchpost "$create" > "$work/restart-create.json"
+batchpost "$create" > "$work/restart-create-replay.json"
+newcampaign=$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]));b=json.load(open(sys.argv[2]));assert a["id"]==b["id"] and b["replayed"] and a["id"]!="77777777-7777-4777-8777-77777777777a";print(a["id"])' "$work/restart-create.json" "$work/restart-create-replay.json")
+pilot=$(python3 -c 'import json,sys; print(json.dumps(dict(unitId="11111111-1111-4111-8111-111111111111",action="approveBatch",campaignId=sys.argv[1],requestId="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc",permissionRef="Permissão fictícia piloto QA",permissionConfirmed=True,limit=5)))' "$newcampaign")
+batchpost "$pilot" > "$work/restart-batch.json"
+batchpost "$pilot" > "$work/restart-replay.json"
+python3 - "$work" <<'PYQA'
+import json,sys,pathlib
+p=pathlib.Path(sys.argv[1])
+a=json.loads((p/"restart-batch.json").read_text());b=json.loads((p/"restart-replay.json").read_text())
+assert a["prepared"]==5 and a["reasons"]=={"prior_campaign":1} and a["requestedLimit"]==5,a
+assert b["replayed"] and b["prepared"]==5,b
+PYQA
+test "$("$psql" -At -c "select count(*) from app_sdr_members where campaign_id='$newcampaign'")" = 5
+test "$("$psql" -At -c "select count(*) from app_sdr_members where campaign_id='77777777-7777-4777-8777-77777777777a'")" = 1
+test "$("$psql" -At -c "select count(*) from app_sdr_list_contacts where list_id='55555555-5555-4555-8555-555555555559' and state='review'")" = 3
+changed=$(python3 -c 'import json,sys;x=json.loads(sys.argv[1]);x["limit"]=6;print(json.dumps(x))' "$pilot")
+test "$(curl -s -b "$cookie" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X POST --data "$changed" "$ops")" = 409
+echo CLOSED_CAMPAIGN_RESTART_AND_LIMIT_OK

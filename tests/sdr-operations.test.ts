@@ -16,3 +16,10 @@ test("retornos limitados pelo agente e apenas para atendimento em andamento",()=
  assert.equal(nextOperationalState("conversation",24),"followup");
  assert.equal(nextOperationalState("qualified",null),"qualified");
 });
+
+test("lote piloto valida limite e preserva confirmação de permissão",()=>{
+ const input={action:"approveBatch",campaignId:id,requestId:id,permissionRef:"registro de autorização",permissionConfirmed:true};
+ assert.equal(sdrOperationInput.safeParse({...input,limit:5}).success,true);
+ for(const limit of [0,-1,1.5,2001])assert.equal(sdrOperationInput.safeParse({...input,limit}).success,false);
+ assert.equal(sdrOperationInput.safeParse({...input,limit:5,permissionConfirmed:false}).success,false);
+});

@@ -6,7 +6,7 @@ import {ensureSdrAttendance,generateSdrDraft,getJob} from "@/lib/server/sdr-atte
 import {unitLock,requireUnlocked} from "@/lib/server/sdr-operations";
 import {assertOwned,state} from "@/lib/server/sdr-channel";
 import {requestEvolution} from "@/lib/server/evolution-client";
-import {automaticFollowup,confirmedProviderMessage} from "@/lib/sdr-autonomous";
+import {automaticFollowup,confirmedProviderMessage,confirmedHistoryMessage} from "@/lib/sdr-autonomous";
 import {effectiveSdrControl,sdrControlWindow,type SdrControl} from "@/lib/sdr-control";
 import {readSdrControl} from "@/lib/server/sdr-control";
 import {sdrCapacity,SDR_RETRY_LIMIT,sdrRetryDelay} from "@/lib/sdr-capacity";
@@ -95,6 +95,20 @@ async function hasProactiveGap(c:PoolClient,unit:string,minutes:number,exceptJob
  or d.handoff_ack_attempt_at>now()-make_interval(mins=>$2::int))) available`,[unit,minutes,exceptJob]);
  return r.rows[0]?.available===true;
 }
+// One provider POST only. If its result is ambiguous, reconcile by reading
+// the exact chat's recent history; never send again to obtain confirmation.
+async function sendOnce(name:string,phone:string,body:string,payload:unknown){
+ const started=Date.now();
+ try{
+  const response=await requestEvolution("/message/sendText/"+encodeURIComponent(name),{method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
+  const id=confirmedProviderMessage(response);if(id)return id;
+ }catch{/* Ambiguous result: read-only reconciliation, no second send. */}
+ try{
+  const raw=await requestEvolution("/chat/findMessages/"+encodeURIComponent(name),{method:"POST",body:JSON.stringify({where:{key:{remoteJid:phone+"@s.whatsapp.net"}},limit:20,offset:0,sort:{messageTimestamp:"desc"}}),signal:AbortSignal.timeout(5000)});
+  const id=confirmedHistoryMessage(raw,phone,body,started);if(id)return id;
+ }catch{/* Remain uncertain. */}
+ throw Error("unconfirmed_provider");
+}
 const HANDOFF_ACK="Seu atendimento foi encaminhado à equipe comercial da Star Profissões. Um consultor poderá dar continuidade e esclarecer suas dúvidas por aqui ou pelo canal de atendimento da escola.";
 // The CRM transfer commits first. A separate one-shot reservation protects the
 // confirmation from duplication, including a crash or ambiguous provider response.
@@ -130,8 +144,7 @@ async function confirmHandoff(unit:string,jobId:string,lease:string){
    if(await state(row.session_name,5000)!=="connected")throw Error("disconnected");
    const payload=process.env.EVOLUTION_TEXT_PAYLOAD_MODE==="legacy"?{number:row.phone,textMessage:{text:row.body}}:{number:row.phone,text:row.body};
    attempted=true;
-   const response=await requestEvolution("/message/sendText/"+encodeURIComponent(row.session_name),{method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
-   const providerId=confirmedProviderMessage(response);if(!providerId)throw Error("unconfirmed_provider");
+   const providerId=await sendOnce(row.session_name,row.phone,row.body,payload);
    await c.query("update app_sdr_dispatches set handoff_ack_state='sent',handoff_ack_provider_id=$3,handoff_ack_completed_at=now() where unit_id=$1 and job_id=$2",[unit,jobId,providerId]);
    return true;
   });
@@ -201,9 +214,7 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
    if(await state(name,5000)!=="connected")throw Error("disconnected");
    const payload=process.env.EVOLUTION_TEXT_PAYLOAD_MODE==="legacy"?{number:j.phone,textMessage:{text:decision.reply}}:{number:j.phone,text:decision.reply};
    attempted=true;
-   const response=await requestEvolution("/message/sendText/"+encodeURIComponent(name),{method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
-   const providerId=confirmedProviderMessage(response);
-   if(!providerId)throw Error("unconfirmed_provider");
+   const providerId=await sendOnce(name,j.phone,decision.reply,payload);
    await c.query("update app_sdr_dispatches set state='sent',provider_id=$2,completed_at=now() where job_id=$1",[jobId,providerId]);
    await finish(c,j,unit,jobId,decision,j.kind==="activation"?"contacted":"conversation",decision.reply,policy);
    return true;
@@ -213,6 +224,9 @@ async function processOne(item:{unit_id:string;id:string;message:string},lease:s
   if(reserved&&attempted)await queryDb("update app_sdr_dispatches set state='uncertain',reason='verify_before_retry',completed_at=now() where job_id=$1 and token=$2 and state='reserved'",[jobId,token]).catch(()=>undefined);
   else if(reserved)await queryDb("delete from app_sdr_dispatches where job_id=$1 and token=$2 and state='reserved'",[jobId,token]).catch(()=>undefined);
   if(!attempted&&e instanceof Error&&e.message==="policy_changed")return {processed:1,sent:0,handoff:0,failed:0,limited:1};
+  const known=["disconnected","channel_missing","reservation_lost","media_pending","unconfirmed_provider","policy_changed"];
+  const reason=attempted?"verify_before_retry":e instanceof Error&&known.includes(e.message)?e.message:"worker_processing_failed";
+  await queryDb("update app_sdr_jobs set reason=$3 where unit_id=$1 and id=$2 and state='review'",[unit,jobId,reason]).catch(()=>undefined);
   return {processed:1,sent:0,handoff:0,failed:1,limited:0};
  }
 }
